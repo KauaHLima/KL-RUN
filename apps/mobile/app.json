@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Cadência",
+    "slug": "cadencia",
+    "scheme": "cadencia",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "app.cadencia.mobile",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "app.cadencia.mobile"
+    },
+    "plugins": ["expo-router", "expo-notifications", "expo-secure-store"]
+  }
+}

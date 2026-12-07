@@ -1,0 +1,111 @@
+@import 'tailwindcss';
+
+:root {
+  /* Marca */
+  --brand-ink: #101820;
+  --brand-paper: #f4f6f3;
+  --brand-teal: #0e5a64;
+  --brand-lime: #d4f24a;
+  --brand-alert: #d9482b;
+
+  /* Superfícies e texto (modo claro) */
+  --background: var(--brand-paper);
+  --foreground: var(--brand-ink);
+  --surface: #ffffff;
+  --surface-muted: #e8ece6;
+  --border: #d0d7ce;
+  --muted-foreground: #46535f;
+  --primary: var(--brand-teal);
+  --primary-foreground: #ffffff;
+  --accent: var(--brand-lime);
+  --accent-foreground: var(--brand-ink);
+  --destructive: var(--brand-alert);
+  --destructive-foreground: #ffffff;
+  --ring: var(--brand-teal);
+
+  /* Zonas de ritmo Z1–Z5 (separadas das cores de marca) */
+  --zone-1: #4a7c9b;
+  --zone-2: #2e7d5b;
+  --zone-3: #c98a1b;
+  --zone-4: #d95f2b;
+  --zone-5: #b83333;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+}
+
+.dark {
+  --background: #101820;
+  --foreground: #f4f6f3;
+  --surface: #17222d;
+  --surface-muted: #1e2c3a;
+  --border: #2a3b4c;
+  --muted-foreground: #a5b4c2;
+  --primary: #27838f;
+  --primary-foreground: #ffffff;
+  --accent: #d4f24a;
+  --accent-foreground: #101820;
+  --destructive: #e45d42;
+  --destructive-foreground: #ffffff;
+  --ring: #d4f24a;
+
+  --zone-1: #6ba1c2;
+  --zone-2: #4aa37b;
+  --zone-3: #e3a73b;
+  --zone-4: #eb7c4b;
+  --zone-5: #d95555;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-border: var(--border);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-ring: var(--ring);
+  --color-zone-1: var(--zone-1);
+  --color-zone-2: var(--zone-2);
+  --color-zone-3: var(--zone-3);
+  --color-zone-4: var(--zone-4);
+  --color-zone-5: var(--zone-5);
+  --font-sans: var(--font-body), system-ui, sans-serif;
+  --font-display: var(--font-heading), system-ui, sans-serif;
+}
+
+* {
+  border-color: var(--border);
+}
+
+html,
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  min-height: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

@@ -1,0 +1,154 @@
+{
+  "brand": {
+    "name": "Cadência",
+    "tagline": "Planilhas, acompanhamento e feedback de corrida para assessorias."
+  },
+  "common": {
+    "loading": "Carregando informações...",
+    "emptyTitle": "Nada por aqui ainda",
+    "emptyDescription": "Os dados desta seção aparecerão assim que os primeiros registros forem adicionados.",
+    "errorTitle": "Não foi possível carregar esta tela",
+    "errorDescription": "Ocorreu um erro inesperado. Tente novamente em instantes.",
+    "retry": "Tentar novamente",
+    "backHome": "Voltar para o início",
+    "toggleTheme": "Alternar tema claro e escuro",
+    "notFoundCode": "404",
+    "notFoundTitle": "Página não encontrada",
+    "notFoundDescription": "O endereço acessado não existe ou foi movido."
+  },
+  "home": {
+    "eyebrow": "Base técnica • Bloco 1",
+    "title": "Gestão de treino sem ruído para assessorias e atletas.",
+    "description": "Selecione um ambiente para inspecionar a navegação por papel e os estados de interface.",
+    "athleteCta": "Área do atleta",
+    "coachCta": "Painel do treinador",
+    "loginCta": "Entrar",
+    "zonesLabel": "Escala de zonas Z1–Z5"
+  },
+  "athleteNav": {
+    "label": "Navegação do atleta",
+    "today": "Hoje",
+    "week": "Semana",
+    "log": "Registrar",
+    "progress": "Progresso",
+    "profile": "Perfil"
+  },
+  "coachNav": {
+    "label": "Navegação do treinador",
+    "sectionTitle": "Assessoria",
+    "athletes": "Atletas",
+    "plans": "Planilhas",
+    "feedbacks": "Feedbacks",
+    "settings": "Configurações"
+  },
+  "pages": {
+    "login": {
+      "title": "Entrar no Cadência",
+      "emptyTitle": "Autenticação em construção",
+      "emptyDescription": "O login via Supabase Auth e o fluxo de convite serão ativados no próximo bloco."
+    },
+    "invite": {
+      "title": "Convite de assessoria",
+      "emptyTitle": "Aceite de convite pendente",
+      "emptyDescription": "A validação de token por hash e consentimento LGPD entra no Bloco 2."
+    },
+    "athleteToday": {
+      "title": "Treino de hoje",
+      "emptyTitle": "Nenhum treino prescrito para hoje",
+      "emptyDescription": "Quando seu treinador publicar a planilha do dia, ela aparecerá aqui com ritmo e zonas."
+    },
+    "athleteWeek": {
+      "title": "Semana",
+      "emptyTitle": "Sua semana ainda está vazia",
+      "emptyDescription": "Os treinos agendados da semana e o volume planejado aparecerão aqui."
+    },
+    "athleteLog": {
+      "title": "Registrar corrida",
+      "emptyTitle": "Registro manual e FIT/GPX em breve",
+      "emptyDescription": "Você poderá lançar a corrida manualmente ou enviar um arquivo FIT/GPX."
+    },
+    "athleteProgress": {
+      "title": "Progresso",
+      "emptyTitle": "Sem histórico suficiente ainda",
+      "emptyDescription": "Volume semanal, aderência e recordes pessoais aparecerão após suas primeiras corridas."
+    },
+    "athleteProfile": {
+      "title": "Perfil",
+      "emptyTitle": "Dados do atleta",
+      "emptyDescription": "Fuso horário, raio de privacidade GPS, consentimentos e exportação LGPD ficarão aqui."
+    },
+    "athleteWorkout": {
+      "title": "Detalhe do treino",
+      "emptyTitle": "Nenhum treino selecionado",
+      "emptyDescription": "Escolha um treino na agenda para ver os blocos estruturados e zonas congeladas."
+    },
+    "coachAthletes": {
+      "title": "Atletas",
+      "emptyTitle": "Nenhum atleta cadastrado",
+      "emptyDescription": "Convide atletas da sua assessoria para acompanhar planilhas, zonas e aderência."
+    },
+    "coachPlans": {
+      "title": "Planilhas",
+      "emptyTitle": "Nenhuma planilha criada",
+      "emptyDescription": "Monte ciclos e publique treinos estruturados com totais calculados automaticamente."
+    },
+    "coachEditor": {
+      "title": "Editor de treino",
+      "emptyTitle": "Editor estruturado em preparação",
+      "emptyDescription": "Crie blocos de aquecimento, repetições e desaquecimento vinculados às zonas do atleta."
+    },
+    "coachFeedbacks": {
+      "title": "Feedbacks",
+      "emptyTitle": "Sem feedbacks pendentes",
+      "emptyDescription": "Relatos pós-treino e percepção de esforço dos atletas aparecerão nesta fila."
+    },
+    "coachSettings": {
+      "title": "Configurações",
+      "emptyTitle": "Configurações da assessoria",
+      "emptyDescription": "Gerencie equipe, identidade da assessoria e preferências operacionais."
+    },
+    "adminOrg": {
+      "title": "Assessoria",
+      "emptyTitle": "Painel administrativo da assessoria",
+      "emptyDescription": "Gestão de equipe, papéis e status operacional da organização."
+    },
+    "adminBilling": {
+      "title": "Cobrança",
+      "emptyTitle": "Assinatura e cobrança",
+      "emptyDescription": "Planos da assessoria e histórico de faturas serão integrados via port."
+    }
+  },
+  "auth": {
+    "emailLabel": "E-mail",
+    "passwordLabel": "Senha",
+    "fullNameLabel": "Nome completo",
+    "birthDateLabel": "Data de nascimento",
+    "birthDateHint": "Cadastro disponível apenas para maiores de 18 anos no MVP.",
+    "passwordTab": "E-mail e senha",
+    "magicLinkTab": "Link mágico",
+    "signInButton": "Entrar",
+    "sendMagicLinkButton": "Enviar link mágico",
+    "forgotPasswordLink": "Esqueci minha senha",
+    "resetTitle": "Recuperar senha",
+    "resetButton": "Enviar instruções",
+    "backToLogin": "Voltar para o login",
+    "termsLabel": "Li e aceito os Termos de Uso e a Política de Privacidade (obrigatório).",
+    "healthConsentTitle": "Consentimento destacado — Dados de saúde (LGPD art. 11)",
+    "healthConsentLabel": "Autorizo o tratamento da minha anamnese e dados de saúde pelo meu treinador. Posso revogar a qualquer momento.",
+    "registerButton": "Concluir cadastro",
+    "submitting": "Enviando..."
+  },
+  "org": {
+    "createTitle": "Criar assessoria",
+    "nameLabel": "Nome da assessoria",
+    "slugLabel": "Identificador (slug)",
+    "createButton": "Criar assessoria",
+    "inviteCoachTitle": "Convidar treinador",
+    "inviteAthleteTitle": "Convidar atleta",
+    "inviteEmailLabel": "E-mail do convidado",
+    "inviteButton": "Gerar link de convite",
+    "inviteReady": "Link de convite gerado (expira em 7 dias):",
+    "athletesListTitle": "Atletas vinculados",
+    "startedAtLabel": "Desde"
+  }
+}

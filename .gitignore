@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Next.js / Build
+.next/
+out/
+dist/
+coverage/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Supabase temp
+supabase/.temp/
+
+# Logs / OS
+*.log
+.DS_Store
+Thumbs.db
