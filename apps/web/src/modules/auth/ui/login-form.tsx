@@ -32,26 +32,34 @@ export function LoginForm({
     setLoading(true);
     setFeedback(null);
 
-    const result =
-      mode === 'password'
-        ? await signInWithPasswordAction({ email, password })
-        : await sendMagicLinkAction({ email });
+    try {
+      const result =
+        mode === 'password'
+          ? await signInWithPasswordAction({ email, password })
+          : await sendMagicLinkAction({ email, origin: window.location.origin });
 
-    setLoading(false);
-    if (!result.ok) {
-      setFeedback({ type: 'error', text: result.message });
-      return;
+      setLoading(false);
+      if (!result.ok) {
+        setFeedback({ type: 'error', text: result.message });
+        return;
+      }
+
+      if (mode === 'password') {
+        const target =
+          result.data && 'redirectTo' in result.data ? result.data.redirectTo : '/atletas';
+        router.push(target);
+        router.refresh();
+        return;
+      }
+
+      setFeedback({ type: 'ok', text: result.message ?? '' });
+    } catch {
+      setLoading(false);
+      setFeedback({
+        type: 'error',
+        text: 'Falha de conexão ao autenticar. Verifique sua internet e tente novamente.',
+      });
     }
-
-    if (mode === 'password') {
-      const target =
-        result.data && 'redirectTo' in result.data ? result.data.redirectTo : '/atletas';
-      router.push(target);
-      router.refresh();
-      return;
-    }
-
-    setFeedback({ type: 'ok', text: result.message ?? '' });
   }
 
   return (

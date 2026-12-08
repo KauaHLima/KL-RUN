@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
+import { headers } from 'next/headers';
 import { evaluateAdultRegistration } from '@/domain/auth/age';
 import type { OrgRole } from '@/domain/auth/roles';
 import { resolveRoleHome } from '@/lib/auth/routing';
 import { hashInviteToken } from '@/lib/crypto';
-import { getEnv } from '@/lib/env';
 import { ConflictError, ForbiddenError, ValidationError } from '@/lib/errors';
 import { createLogger } from '@/lib/logger';
 import { enforceRateLimit } from '@/lib/rate-limit';
@@ -11,6 +11,93 @@ import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 const TERMS_VERSION = '2026-12';
 const HEALTH_CONSENT_VERSION = '2026-12';
+
+function isMinorsEnabled(): boolean {
+  return process.env.MINORS_ENABLED === 'true';
+}
+
+function normalizeSafeOrigin(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveAppOrigin(clientOrigin?: string): Promise<string> {
+  const fromClient = normalizeSafeOrigin(clientOrigin);
+  if (fromClient) return fromClient;
+
+  try {
+    const hdrs = await headers();
+    const originHeader = normalizeSafeOrigin(hdrs.get('origin'));
+    if (originHeader) return originHeader;
+
+    const forwardedHost = hdrs.get('x-forwarded-host') ?? hdrs.get('host');
+    if (forwardedHost) {
+      const proto = hdrs.get('x-forwarded-proto') ?? (forwardedHost.includes('localhost') ? 'http' : 'https');
+      const fromHeaders = normalizeSafeOrigin(`${proto}://${forwardedHost}`);
+      if (fromHeaders) return fromHeaders;
+    }
+  } catch {
+    // Fallback fora de contexto HTTP (ex.: testes unitários)
+  }
+
+  const fromEnv = normalizeSafeOrigin(process.env.NEXT_PUBLIC_APP_URL);
+  if (fromEnv && !(process.env.VERCEL && fromEnv.includes('localhost'))) {
+    return fromEnv;
+  }
+
+  return 'http://localhost:3000';
+}
+
+function translateSupabaseAuthError(
+  error: { message?: string; code?: string; status?: number } | null | undefined,
+  fallback: string,
+): string {
+  const msg = (error?.message ?? '').toLowerCase();
+  const code = (error?.code ?? '').toLowerCase();
+
+  if (msg.includes('email not confirmed') || code === 'email_not_confirmed') {
+    return 'Seu e-mail ainda não foi confirmado. Verifique sua caixa de entrada (ou spam) e clique no link de confirmação.';
+  }
+  if (msg.includes('invalid login credentials') || code === 'invalid_credentials') {
+    return 'E-mail ou senha inválidos. Confira seus dados ou tente entrar com Google.';
+  }
+  if (
+    msg.includes('rate limit') ||
+    msg.includes('too many requests') ||
+    msg.includes('for security purposes') ||
+    code === 'over_email_send_rate_limit' ||
+    error?.status === 429
+  ) {
+    return 'Limite temporário de envio de e-mails atingido. Aguarde alguns minutos ou use "Continuar com Google".';
+  }
+  if (
+    msg.includes('already registered') ||
+    msg.includes('already exists') ||
+    code === 'user_already_exists'
+  ) {
+    return 'Já existe uma conta cadastrada com este e-mail. Tente entrar ou recuperar sua senha.';
+  }
+  if (msg.includes('password') && (msg.includes('at least') || msg.includes('short') || msg.includes('weak'))) {
+    return 'A senha deve ter pelo menos 8 caracteres.';
+  }
+  if (msg.includes('invalid email') || msg.includes('unable to validate email')) {
+    return 'Informe um endereço de e-mail válido.';
+  }
+  if (msg.includes('signup is disabled') || code === 'signup_disabled') {
+    return 'O cadastro por e-mail está desativado no momento. Tente continuar com Google.';
+  }
+  if (msg.includes('provider is not enabled')) {
+    return 'Este método de login não está ativado no Supabase.';
+  }
+
+  return fallback;
+}
 
 function buildOrgSlug(name: string): string {
   const base = name
@@ -112,7 +199,9 @@ export async function signInWithPassword(input: { email: string; password: strin
     password: input.password,
   });
   if (error || !data.user) {
-    throw new ValidationError('E-mail ou senha inválidos.');
+    throw new ValidationError(
+      translateSupabaseAuthError(error, 'E-mail ou senha inválidos.'),
+    );
   }
 
   const role = await finalizePendingOwnerOnboarding(supabase, data.user);
@@ -120,39 +209,43 @@ export async function signInWithPassword(input: { email: string; password: strin
   return { ok: true as const, redirectTo };
 }
 
-export async function sendMagicLink(input: { email: string }) {
+export async function sendMagicLink(input: { email: string; origin?: string }) {
   await enforceRateLimit({
     scope: 'magic_link',
     identifier: input.email,
     maxHits: 5,
     windowSeconds: 900,
   });
-  const env = getEnv();
+  const appOrigin = await resolveAppOrigin(input.origin);
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.signInWithOtp({
     email: input.email,
-    options: { emailRedirectTo: `${env.NEXT_PUBLIC_APP_URL}/auth/callback` },
+    options: { emailRedirectTo: `${appOrigin}/auth/callback` },
   });
   if (error) {
-    throw new ValidationError('Não foi possível enviar o link de acesso.');
+    throw new ValidationError(
+      translateSupabaseAuthError(error, 'Não foi possível enviar o link de acesso.'),
+    );
   }
   return { ok: true as const };
 }
 
-export async function requestPasswordReset(input: { email: string }) {
+export async function requestPasswordReset(input: { email: string; origin?: string }) {
   await enforceRateLimit({
     scope: 'password_reset',
     identifier: input.email,
     maxHits: 5,
     windowSeconds: 900,
   });
-  const env = getEnv();
+  const appOrigin = await resolveAppOrigin(input.origin);
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.resetPasswordForEmail(input.email, {
-    redirectTo: `${env.NEXT_PUBLIC_APP_URL}/auth/callback?next=/login`,
+    redirectTo: `${appOrigin}/auth/callback?next=/login`,
   });
   if (error) {
-    throw new ValidationError('Não foi possível enviar o e-mail de recuperação.');
+    throw new ValidationError(
+      translateSupabaseAuthError(error, 'Não foi possível enviar o e-mail de recuperação.'),
+    );
   }
   return { ok: true as const };
 }
@@ -166,13 +259,12 @@ export async function registerByInvitation(input: {
   termsAccepted: boolean;
   healthDataAccepted: boolean;
 }) {
-  const env = getEnv();
   const logger = createLogger();
   const todayIso = new Date().toISOString().slice(0, 10);
   const ageCheck = evaluateAdultRegistration(
     input.birthDate,
     todayIso,
-    env.MINORS_ENABLED,
+    isMinorsEnabled(),
   );
 
   if (!ageCheck.allowed) {
@@ -195,7 +287,12 @@ export async function registerByInvitation(input: {
   });
 
   if (signUpError || !signUpData.user) {
-    throw new ConflictError('Não foi possível concluir o cadastro com este e-mail.');
+    throw new ConflictError(
+      translateSupabaseAuthError(
+        signUpError,
+        'Não foi possível concluir o cadastro com este e-mail.',
+      ),
+    );
   }
 
   const userId = signUpData.user.id;
@@ -242,6 +339,7 @@ export async function registerOwnerWithOrganization(input: {
   birthDate: string;
   orgName: string;
   termsAccepted: boolean;
+  origin?: string;
 }) {
   await enforceRateLimit({
     scope: 'login',
@@ -250,13 +348,12 @@ export async function registerOwnerWithOrganization(input: {
     windowSeconds: 900,
   });
 
-  const env = getEnv();
   const logger = createLogger();
   const todayIso = new Date().toISOString().slice(0, 10);
   const ageCheck = evaluateAdultRegistration(
     input.birthDate,
     todayIso,
-    env.MINORS_ENABLED,
+    isMinorsEnabled(),
   );
 
   if (!ageCheck.allowed) {
@@ -272,13 +369,14 @@ export async function registerOwnerWithOrganization(input: {
     throw new ValidationError('É obrigatório aceitar os Termos de Uso para continuar.');
   }
 
+  const appOrigin = await resolveAppOrigin(input.origin);
   const autoSlug = buildOrgSlug(input.orgName);
   const supabase = await createSupabaseServerClient();
   const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
     email: input.email,
     password: input.password,
     options: {
-      emailRedirectTo: `${env.NEXT_PUBLIC_APP_URL}/auth/callback`,
+      emailRedirectTo: `${appOrigin}/auth/callback`,
       data: {
         full_name: input.fullName.trim(),
         birth_date: input.birthDate,
@@ -290,7 +388,10 @@ export async function registerOwnerWithOrganization(input: {
 
   if (signUpError || !signUpData.user) {
     throw new ConflictError(
-      signUpError?.message || 'Não foi possível criar a conta com este e-mail.',
+      translateSupabaseAuthError(
+        signUpError,
+        'Não foi possível criar a conta com este e-mail.',
+      ),
     );
   }
 
@@ -346,13 +447,12 @@ export async function completeGoogleOnboarding(input: {
   orgName: string;
   termsAccepted: boolean;
 }) {
-  const env = getEnv();
   const logger = createLogger();
   const todayIso = new Date().toISOString().slice(0, 10);
   const ageCheck = evaluateAdultRegistration(
     input.birthDate,
     todayIso,
-    env.MINORS_ENABLED,
+    isMinorsEnabled(),
   );
 
   if (!ageCheck.allowed) {
@@ -424,13 +524,12 @@ export async function acceptInvitationForCurrentUser(input: {
   termsAccepted: boolean;
   healthDataAccepted: boolean;
 }) {
-  const env = getEnv();
   const logger = createLogger();
   const todayIso = new Date().toISOString().slice(0, 10);
   const ageCheck = evaluateAdultRegistration(
     input.birthDate,
     todayIso,
-    env.MINORS_ENABLED,
+    isMinorsEnabled(),
   );
 
   if (!ageCheck.allowed) {

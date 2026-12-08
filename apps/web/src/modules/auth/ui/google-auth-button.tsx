@@ -56,9 +56,12 @@ export function GoogleAuthButton({
       });
       if (error) {
         setLoading(false);
-        onError?.(
-          'Não foi possível iniciar o acesso com Google. Verifique se o provedor está ativo ou tente por e-mail.',
-        );
+        const msg = (error.message ?? '').toLowerCase();
+        if (msg.includes('provider is not enabled')) {
+          onError?.('O login com Google ainda não está ativado no Supabase Auth.');
+        } else {
+          onError?.('Não foi possível iniciar o acesso com Google. Tente novamente ou entre por e-mail.');
+        }
       }
     } catch {
       setLoading(false);

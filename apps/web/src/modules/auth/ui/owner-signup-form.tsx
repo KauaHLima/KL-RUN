@@ -25,28 +25,37 @@ export function OwnerSignupForm() {
     setLoading(true);
     setFeedback(null);
 
-    const res = await registerOwnerAction({
-      fullName,
-      email,
-      password,
-      birthDate,
-      orgName,
-      termsAccepted,
-    });
-    setLoading(false);
+    try {
+      const res = await registerOwnerAction({
+        fullName,
+        email,
+        password,
+        birthDate,
+        orgName,
+        termsAccepted,
+        origin: window.location.origin,
+      });
+      setLoading(false);
 
-    if (!res.ok) {
-      setFeedback({ type: 'error', text: res.message });
-      return;
+      if (!res.ok) {
+        setFeedback({ type: 'error', text: res.message });
+        return;
+      }
+
+      if (res.data?.needsEmailConfirmation) {
+        setFeedback({ type: 'ok', text: res.message ?? 'Confirme seu e-mail para continuar.' });
+        return;
+      }
+
+      router.push('/atletas');
+      router.refresh();
+    } catch {
+      setLoading(false);
+      setFeedback({
+        type: 'error',
+        text: 'Falha de conexão ao criar conta. Verifique sua internet e tente novamente.',
+      });
     }
-
-    if (res.data?.needsEmailConfirmation) {
-      setFeedback({ type: 'ok', text: res.message ?? 'Confirme seu e-mail para continuar.' });
-      return;
-    }
-
-    router.push('/atletas');
-    router.refresh();
   }
 
   return (
