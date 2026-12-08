@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import {
   resolveStepDurationType,
   resolveStepTargetType,
@@ -21,11 +21,28 @@ import {
 } from '@/components/workouts/workout-strip';
 
 const LEAF_KINDS: readonly WorkoutLeafStep['kind'][] = [
-  'warmup',
   'work',
+  'warmup',
   'recovery',
   'cooldown',
 ];
+
+const NO_SPIN_CLASS =
+  '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
+
+function parseOptionalInt(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? Math.floor(n) : null;
+}
+
+function parseOptionalDecimal(raw: string): number | null {
+  const trimmed = raw.trim().replace(',', '.');
+  if (trimmed === '' || trimmed === '.') return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
+}
 
 export function WorkoutStepDrawer({
   step,
@@ -38,8 +55,10 @@ export function WorkoutStepDrawer({
   onClose: () => void;
   onApply: (updated: WorkoutLeafStep) => void;
 }) {
+  // Estado local isolado — inicializado apenas na abertura da etapa, nunca sobrescrito por useEffect
   const [kind, setKind] = React.useState<WorkoutLeafStep['kind']>(step.kind);
-  const [notes, setNotes] = React.useState(step.label ?? '');
+  const [notes, setNotes] = React.useState<string>(step.label ?? '');
+  const [showNotes, setShowNotes] = React.useState<boolean>(Boolean(step.label));
 
   const [durationType, setDurationType] = React.useState<WorkoutDurationType>(() =>
     resolveStepDurationType(step),
@@ -48,13 +67,15 @@ export function WorkoutStepDrawer({
   const initialDistM = step.distance_m ?? 1000;
   const initialUseKm = initialDistM >= 1000 && initialDistM % 100 === 0;
   const [distUnit, setDistUnit] = React.useState<'km' | 'm'>(initialUseKm ? 'km' : 'm');
-  const [distValue, setDistValue] = React.useState<string>(() =>
-    initialUseKm ? String(initialDistM / 1000) : String(initialDistM),
+  const [distText, setDistText] = React.useState<string>(() =>
+    initialUseKm ? String(initialDistM / 1000).replace('.', ',') : String(initialDistM),
   );
 
   const initialSec = step.duration_s ?? 600;
-  const [minutes, setMinutes] = React.useState<number>(Math.floor(initialSec / 60));
-  const [seconds, setSeconds] = React.useState<number>(initialSec % 60);
+  const [minText, setMinText] = React.useState<string>(() => String(Math.floor(initialSec / 60)));
+  const [secText, setSecText] = React.useState<string>(() =>
+    String(initialSec % 60).padStart(2, '0'),
+  );
 
   const [targetType, setTargetType] = React.useState<WorkoutTargetType>(() =>
     resolveStepTargetType(step),
@@ -62,37 +83,110 @@ export function WorkoutStepDrawer({
   const [zone, setZone] = React.useState<number>(() => resolveStepZone(step) ?? 2);
 
   const initialPace = step.target_pace_s_per_km ?? 300;
-  const [paceMin, setPaceMin] = React.useState<number>(Math.floor(initialPace / 60));
-  const [paceSec, setPaceSec] = React.useState<number>(initialPace % 60);
+  const [paceMinText, setPaceMinText] = React.useState<string>(() =>
+    String(Math.floor(initialPace / 60)),
+  );
+  const [paceSecText, setPaceSecText] = React.useState<string>(() =>
+    String(initialPace % 60).padStart(2, '0'),
+  );
 
-  const draftStep = React.useMemo((): WorkoutLeafStep => {
-    const numericDist = Number(distValue.replace(',', '.'));
-    const computedMeters =
-      distUnit === 'km' ? Math.round(numericDist * 1000) : Math.round(numericDist);
-    const safeDistanceM = Math.max(50, Number.isFinite(computedMeters) ? computedMeters : 1000);
-    const safeDurationS = Math.max(10, Math.round(minutes) * 60 + Math.round(seconds));
-    const safePace = Math.min(1200, Math.max(120, Math.round(paceMin) * 60 + Math.round(paceSec)));
+  const [validationError, setValidationError] = React.useState<string | null>(null);
+
+  // Calcula rascunho somente leitura para prévia em tempo real (sem jamais alterar os inputs ativos)
+  const previewStep = React.useMemo((): WorkoutLeafStep | null => {
+    let distance_m: number | undefined;
+    let duration_s: number | undefined;
+
+    if (durationType === 'distance') {
+      const val = parseOptionalDecimal(distText);
+      if (val === null || val <= 0) return null;
+      distance_m = distUnit === 'km' ? Math.round(val * 1000) : Math.round(val);
+      if (distance_m <= 0) return null;
+    } else if (durationType === 'time') {
+      const m = parseOptionalInt(minText) ?? 0;
+      const s = parseOptionalInt(secText) ?? 0;
+      duration_s = m * 60 + Math.min(59, s);
+      if (duration_s <= 0) return null;
+    }
+
+    let target_pace_s_per_km: number | undefined;
+    if (targetType === 'pace') {
+      const pm = parseOptionalInt(paceMinText);
+      const ps = parseOptionalInt(paceSecText) ?? 0;
+      if (pm === null) return null;
+      const totalPace = pm * 60 + Math.min(59, ps);
+      if (totalPace < 120 || totalPace > 1200) return null;
+      target_pace_s_per_km = totalPace;
+    }
 
     return {
       kind,
       label: notes.trim() ? notes.trim() : undefined,
       duration_type: durationType,
-      distance_m: durationType === 'distance' ? safeDistanceM : undefined,
-      duration_s: durationType === 'time' ? safeDurationS : undefined,
+      distance_m,
+      duration_s,
       target_type: targetType,
       zone: targetType === 'zone' ? zone : undefined,
       target_zone: targetType === 'zone' ? zone : undefined,
-      target_pace_s_per_km: targetType === 'pace' ? safePace : undefined,
+      target_pace_s_per_km,
     };
-  }, [kind, notes, durationType, distValue, distUnit, minutes, seconds, targetType, zone, paceMin, paceSec]);
+  }, [
+    kind,
+    notes,
+    durationType,
+    distText,
+    distUnit,
+    minText,
+    secText,
+    targetType,
+    zone,
+    paceMinText,
+    paceSecText,
+  ]);
 
   const liveEstimate = React.useMemo(
-    () => estimateLeafMetrics(draftStep, paceZones),
-    [draftStep, paceZones],
+    () => (previewStep ? estimateLeafMetrics(previewStep, paceZones) : null),
+    [previewStep, paceZones],
   );
 
   function handleApply() {
-    onApply(draftStep);
+    setValidationError(null);
+
+    if (durationType === 'distance') {
+      const val = parseOptionalDecimal(distText);
+      if (val === null || val <= 0) {
+        setValidationError('Informe uma distância válida maior que zero.');
+        return;
+      }
+    } else if (durationType === 'time') {
+      const m = parseOptionalInt(minText) ?? 0;
+      const s = parseOptionalInt(secText) ?? 0;
+      if (m * 60 + s <= 0) {
+        setValidationError('Informe um tempo maior que zero (minutos ou segundos).');
+        return;
+      }
+    }
+
+    if (targetType === 'pace') {
+      const pm = parseOptionalInt(paceMinText);
+      const ps = parseOptionalInt(paceSecText) ?? 0;
+      if (pm === null) {
+        setValidationError('Informe o ritmo alvo em min/km (ex.: 5:00).');
+        return;
+      }
+      const totalPace = pm * 60 + Math.min(59, ps);
+      if (totalPace < 120 || totalPace > 1200) {
+        setValidationError('O ritmo alvo deve ficar entre 02:00/km e 20:00/km.');
+        return;
+      }
+    }
+
+    if (!previewStep) {
+      setValidationError('Verifique os valores informados nesta etapa.');
+      return;
+    }
+
+    onApply(previewStep);
     onClose();
   }
 
@@ -123,10 +217,10 @@ export function WorkoutStepDrawer({
 
         <div className="mt-5 flex-1 space-y-6">
           {/* Bloco 1: Informações sobre a etapa */}
-          <fieldset className="space-y-3">
-            <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              1. Informações sobre a etapa
-            </legend>
+          <section className="space-y-3">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Informações sobre a etapa
+            </h4>
             <div>
               <label htmlFor="step-kind" className="block text-xs font-medium">
                 Tipo de etapa
@@ -144,27 +238,39 @@ export function WorkoutStepDrawer({
                 ))}
               </select>
             </div>
-            <div>
-              <label htmlFor="step-notes" className="block text-xs font-medium">
-                Notas opcionais
-              </label>
-              <input
-                id="step-notes"
-                type="text"
-                maxLength={80}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ex.: Trote solto, postura relaxada"
-                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm"
-              />
-            </div>
-          </fieldset>
 
-          {/* Bloco 2: Duração */}
-          <fieldset className="space-y-3 border-t border-border pt-4">
-            <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              2. Duração
-            </legend>
+            {!showNotes ? (
+              <button
+                type="button"
+                onClick={() => setShowNotes(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Adicionar notas</span>
+              </button>
+            ) : (
+              <div>
+                <label htmlFor="step-notes" className="block text-xs font-medium">
+                  Notas da etapa
+                </label>
+                <input
+                  id="step-notes"
+                  type="text"
+                  maxLength={80}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Ex.: Trote solto, postura relaxada"
+                  className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm"
+                />
+              </div>
+            )}
+          </section>
+
+          {/* Bloco 2: Duração (em cascata) */}
+          <section className="space-y-3 border-t border-border pt-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Duração
+            </h4>
             <div className="grid grid-cols-3 gap-1 rounded-[var(--radius-md)] bg-surface-muted p-1">
               {(
                 [
@@ -176,11 +282,14 @@ export function WorkoutStepDrawer({
                 <button
                   key={mode}
                   type="button"
-                  onClick={() => setDurationType(mode)}
-                  className={`rounded-[var(--radius-sm)] py-1.5 text-xs font-semibold ${
+                  onClick={() => {
+                    setDurationType(mode);
+                    setValidationError(null);
+                  }}
+                  className={`rounded-[var(--radius-sm)] py-1.5 text-xs font-semibold transition-colors ${
                     durationType === mode
                       ? 'bg-surface text-foreground'
-                      : 'text-muted-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {label}
@@ -188,42 +297,7 @@ export function WorkoutStepDrawer({
               ))}
             </div>
 
-            {durationType === 'distance' ? (
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <label htmlFor="step-dist-val" className="sr-only">
-                    Valor da distância
-                  </label>
-                  <input
-                    id="step-dist-val"
-                    type="number"
-                    step={distUnit === 'km' ? '0.1' : '50'}
-                    min={distUnit === 'km' ? 0.1 : 50}
-                    value={distValue}
-                    onChange={(e) => setDistValue(e.target.value)}
-                    className="h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums"
-                  />
-                </div>
-                <select
-                  aria-label="Unidade de distância"
-                  value={distUnit}
-                  onChange={(e) => {
-                    const nextUnit = e.target.value as 'km' | 'm';
-                    const curr = Number(distValue.replace(',', '.')) || 0;
-                    if (nextUnit === 'm' && distUnit === 'km') {
-                      setDistValue(String(Math.round(curr * 1000)));
-                    } else if (nextUnit === 'km' && distUnit === 'm') {
-                      setDistValue(String(Number((curr / 1000).toFixed(2))));
-                    }
-                    setDistUnit(nextUnit);
-                  }}
-                  className="h-10 w-24 rounded-[var(--radius-md)] border border-border bg-background px-2 text-sm"
-                >
-                  <option value="km">km</option>
-                  <option value="m">m</option>
-                </select>
-              </div>
-            ) : durationType === 'time' ? (
+            {durationType === 'time' ? (
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="step-min" className="block text-xs text-muted-foreground">
@@ -231,12 +305,20 @@ export function WorkoutStepDrawer({
                   </label>
                   <input
                     id="step-min"
-                    type="number"
-                    min={0}
-                    max={300}
-                    value={minutes}
-                    onChange={(e) => setMinutes(Math.max(0, Number(e.target.value)))}
-                    className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="40"
+                    value={minText}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 3);
+                      setMinText(digits);
+                    }}
+                    onBlur={() => {
+                      const val = parseOptionalInt(minText);
+                      if (val !== null) setMinText(String(Math.min(300, val)));
+                    }}
+                    className={`mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums ${NO_SPIN_CLASS}`}
                   />
                 </div>
                 <div>
@@ -245,13 +327,82 @@ export function WorkoutStepDrawer({
                   </label>
                   <input
                     id="step-sec"
-                    type="number"
-                    min={0}
-                    max={59}
-                    value={seconds}
-                    onChange={(e) => setSeconds(Math.min(59, Math.max(0, Number(e.target.value))))}
-                    className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="00"
+                    value={secText}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                      setSecText(digits);
+                    }}
+                    onBlur={() => {
+                      const val = parseOptionalInt(secText);
+                      if (val !== null) {
+                        setSecText(String(Math.min(59, val)).padStart(2, '0'));
+                      }
+                    }}
+                    className={`mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums ${NO_SPIN_CLASS}`}
                   />
+                </div>
+              </div>
+            ) : durationType === 'distance' ? (
+              <div className="flex gap-2">
+                <div className="flex-1">
+                  <label htmlFor="step-dist-val" className="block text-xs text-muted-foreground">
+                    Distância
+                  </label>
+                  <input
+                    id="step-dist-val"
+                    type="text"
+                    inputMode={distUnit === 'km' ? 'decimal' : 'numeric'}
+                    autoComplete="off"
+                    placeholder={distUnit === 'km' ? '10,0' : '800'}
+                    value={distText}
+                    onChange={(e) => {
+                      const cleaned =
+                        distUnit === 'km'
+                          ? e.target.value.replace(/[^0-9.,]/g, '')
+                          : e.target.value.replace(/\D/g, '');
+                      setDistText(cleaned);
+                    }}
+                    onBlur={() => {
+                      const val = parseOptionalDecimal(distText);
+                      if (val !== null && val > 0) {
+                        setDistText(
+                          distUnit === 'km'
+                            ? String(Number(val.toFixed(2))).replace('.', ',')
+                            : String(Math.round(val)),
+                        );
+                      }
+                    }}
+                    className={`mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums ${NO_SPIN_CLASS}`}
+                  />
+                </div>
+                <div className="w-24">
+                  <label htmlFor="step-dist-unit" className="block text-xs text-muted-foreground">
+                    Unidade
+                  </label>
+                  <select
+                    id="step-dist-unit"
+                    value={distUnit}
+                    onChange={(e) => {
+                      const nextUnit = e.target.value as 'km' | 'm';
+                      const curr = parseOptionalDecimal(distText);
+                      if (curr !== null && curr > 0) {
+                        if (nextUnit === 'm' && distUnit === 'km') {
+                          setDistText(String(Math.round(curr * 1000)));
+                        } else if (nextUnit === 'km' && distUnit === 'm') {
+                          setDistText(String(Number((curr / 1000).toFixed(2))).replace('.', ','));
+                        }
+                      }
+                      setDistUnit(nextUnit);
+                    }}
+                    className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-2 text-sm"
+                  >
+                    <option value="km">km</option>
+                    <option value="m">m</option>
+                  </select>
                 </div>
               </div>
             ) : (
@@ -259,29 +410,32 @@ export function WorkoutStepDrawer({
                 A etapa avança quando o atleta apertar o botão de volta (Lap) no relógio.
               </p>
             )}
-          </fieldset>
+          </section>
 
-          {/* Bloco 3: Meta de intensidade */}
-          <fieldset className="space-y-3 border-t border-border pt-4">
-            <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              3. Meta de intensidade
-            </legend>
+          {/* Bloco 3: Meta de intensidade (em cascata) */}
+          <section className="space-y-3 border-t border-border pt-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Meta de intensidade
+            </h4>
             <div className="grid grid-cols-3 gap-1 rounded-[var(--radius-md)] bg-surface-muted p-1">
               {(
                 [
                   ['none', 'Sem objetivo'],
-                  ['zone', 'Zona (Z1–Z5)'],
-                  ['pace', 'Ritmo (min/km)'],
+                  ['pace', 'Ritmo'],
+                  ['zone', 'Zona'],
                 ] as const
               ).map(([mode, label]) => (
                 <button
                   key={mode}
                   type="button"
-                  onClick={() => setTargetType(mode)}
-                  className={`rounded-[var(--radius-sm)] py-1.5 text-xs font-semibold ${
+                  onClick={() => {
+                    setTargetType(mode);
+                    setValidationError(null);
+                  }}
+                  className={`rounded-[var(--radius-sm)] py-1.5 text-xs font-semibold transition-colors ${
                     targetType === mode
                       ? 'bg-surface text-foreground'
-                      : 'text-muted-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {label}
@@ -289,7 +443,55 @@ export function WorkoutStepDrawer({
               ))}
             </div>
 
-            {targetType === 'zone' ? (
+            {targetType === 'pace' ? (
+              <div className="space-y-1.5">
+                <p className="text-xs text-muted-foreground">Ritmo alvo (mm:ss / km)</p>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="step-pace-min"
+                    aria-label="Minutos por km"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="5"
+                    value={paceMinText}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                      setPaceMinText(digits);
+                    }}
+                    onBlur={() => {
+                      const val = parseOptionalInt(paceMinText);
+                      if (val !== null) {
+                        setPaceMinText(String(Math.min(19, Math.max(2, val))));
+                      }
+                    }}
+                    className={`h-10 w-20 rounded-[var(--radius-md)] border border-border bg-background px-3 text-center text-sm tabular-nums ${NO_SPIN_CLASS}`}
+                  />
+                  <span className="font-bold text-muted-foreground">:</span>
+                  <input
+                    id="step-pace-sec"
+                    aria-label="Segundos por km"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="00"
+                    value={paceSecText}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                      setPaceSecText(digits);
+                    }}
+                    onBlur={() => {
+                      const val = parseOptionalInt(paceSecText);
+                      if (val !== null) {
+                        setPaceSecText(String(Math.min(59, val)).padStart(2, '0'));
+                      }
+                    }}
+                    className={`h-10 w-20 rounded-[var(--radius-md)] border border-border bg-background px-3 text-center text-sm tabular-nums ${NO_SPIN_CLASS}`}
+                  />
+                  <span className="text-xs font-medium text-muted-foreground">/ km</span>
+                </div>
+              </div>
+            ) : targetType === 'zone' ? (
               <div className="space-y-1.5">
                 {[1, 2, 3, 4, 5].map((z) => (
                   <button
@@ -308,53 +510,24 @@ export function WorkoutStepDrawer({
                   </button>
                 ))}
               </div>
-            ) : targetType === 'pace' ? (
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="step-pace-min" className="block text-xs text-muted-foreground">
-                    Minutos / km
-                  </label>
-                  <input
-                    id="step-pace-min"
-                    type="number"
-                    min={2}
-                    max={19}
-                    value={paceMin}
-                    onChange={(e) => setPaceMin(Math.min(19, Math.max(2, Number(e.target.value))))}
-                    className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="step-pace-sec" className="block text-xs text-muted-foreground">
-                    Segundos / km
-                  </label>
-                  <input
-                    id="step-pace-sec"
-                    type="number"
-                    min={0}
-                    max={59}
-                    value={paceSec}
-                    onChange={(e) => setPaceSec(Math.min(59, Math.max(0, Number(e.target.value))))}
-                    className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums"
-                  />
-                </div>
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                Etapa livre sem meta de ritmo ou zona.
-              </p>
-            )}
-
-            {liveEstimate.distanceIsEstimated && liveEstimate.distanceM > 0 ? (
-              <div className="rounded-[var(--radius-md)] bg-accent px-3 py-2 tabular-nums text-xs font-semibold text-accent-foreground">
-                Estimativa desta etapa: ~{formatDistanceHuman(liveEstimate.distanceM)}
-              </div>
-            ) : liveEstimate.durationIsEstimated && liveEstimate.durationS > 0 ? (
-              <div className="rounded-[var(--radius-md)] bg-accent px-3 py-2 tabular-nums text-xs font-semibold text-accent-foreground">
-                Estimativa desta etapa: ~{formatDurationMmSs(liveEstimate.durationS)}
-              </div>
             ) : null}
-          </fieldset>
+
+            {liveEstimate?.distanceIsEstimated && liveEstimate.distanceM > 0 ? (
+              <p className="rounded-[var(--radius-md)] bg-surface-muted/70 px-3 py-2 tabular-nums text-xs font-medium text-foreground">
+                Estimativa desta etapa: <strong>~{formatDistanceHuman(liveEstimate.distanceM)}</strong>
+              </p>
+            ) : liveEstimate?.durationIsEstimated && liveEstimate.durationS > 0 ? (
+              <p className="rounded-[var(--radius-md)] bg-surface-muted/70 px-3 py-2 tabular-nums text-xs font-medium text-foreground">
+                Estimativa desta etapa: <strong>~{formatDurationMmSs(liveEstimate.durationS)}</strong>
+              </p>
+            ) : null}
+          </section>
+
+          {validationError ? (
+            <p role="alert" className="text-xs font-medium text-destructive">
+              {validationError}
+            </p>
+          ) : null}
         </div>
 
         <div className="mt-6 flex justify-end gap-2 border-t border-border pt-4">

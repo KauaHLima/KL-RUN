@@ -583,6 +583,7 @@ export function WorkoutEditor({
 
       {editing && editingStep ? (
         <WorkoutStepDrawer
+          key={`${editing.topIndex}-${editing.innerIndex ?? 'top'}`}
           step={editingStep}
           paceZones={paceZones}
           onClose={() => setEditing(null)}
