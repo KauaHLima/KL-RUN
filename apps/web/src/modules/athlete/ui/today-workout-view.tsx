@@ -1,100 +1,188 @@
 import Link from 'next/link';
-import { formatWorkoutPreview } from '@/domain/workouts/preview';
 import { formatPaceSecPerKm } from '@/domain/shared/units';
+import { resolveStepTargetType, resolveStepZone } from '@/domain/workouts/schema';
+import {
+  formatStepSummary,
+  getStepVisualZone,
+  STEP_KIND_LABELS,
+  WorkoutStrip,
+  ZONE_BORDER_CLASS,
+} from '@/components/workouts/workout-strip';
 import type { AthleteGoalView, AthleteWorkoutView } from '@/modules/athlete/service';
 import { SendToGarminButton } from '@/modules/garmin/ui/send-to-garmin-button';
 
-const ZONE_COLOR_CLASS: Record<number, string> = {
-  1: 'bg-zone-1 text-white',
-  2: 'bg-zone-2 text-white',
-  3: 'bg-zone-3 text-white',
-  4: 'bg-zone-4 text-white',
-  5: 'bg-zone-5 text-white',
+const STATUS_LABELS: Record<AthleteWorkoutView['status'], string> = {
+  planned: 'Planejado',
+  done: 'Concluído',
+  partial: 'Parcial',
+  skipped: 'Pulado',
 };
+
+function formatIsoPtBr(iso: string): string {
+  const parts = iso.slice(0, 10).split('-');
+  if (parts.length !== 3) return iso;
+  const [y, m, d] = parts;
+  return `${d}/${m}/${y}`;
+}
+
+function resolveTargetPaceLabel(workout: AthleteWorkoutView): string {
+  if (workout.plannedDistanceM > 0 && workout.plannedDurationS > 0) {
+    const secPerKm = Math.round((workout.plannedDurationS * 1000) / workout.plannedDistanceM);
+    return formatPaceSecPerKm(secPerKm);
+  }
+  const firstWork = workout.structure.steps
+    .flatMap((s) => (s.kind === 'repeat' ? s.steps : [s]))
+    .find((s) => s.kind === 'work');
+  if (firstWork && resolveStepTargetType(firstWork) === 'pace' && firstWork.target_pace_s_per_km != null) {
+    return formatPaceSecPerKm(firstWork.target_pace_s_per_km);
+  }
+  const workZoneNum = firstWork ? resolveStepZone(firstWork) : null;
+  const targetZone =
+    workZoneNum != null
+      ? workout.zones.find((z) => z.z === workZoneNum)
+      : workout.zones[0];
+  if (targetZone) {
+    const mid = Math.round((targetZone.min_s_km + targetZone.max_s_km) / 2);
+    return formatPaceSecPerKm(mid);
+  }
+  return 'Ritmo livre';
+}
 
 export function TodayWorkoutView({
   todayIso,
   workout,
   nextGoal,
+  anamnesisPending = false,
 }: {
   todayIso: string;
   workout: AthleteWorkoutView | null;
   nextGoal: AthleteGoalView | null;
+  anamnesisPending?: boolean;
 }) {
-  const previewLines = workout
-    ? formatWorkoutPreview(workout.structure, workout.zones)
-    : [];
-
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {anamnesisPending ? (
+        <div className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-surface-muted/70 px-3.5 py-2.5 text-xs">
+          <span className="text-foreground">
+            Sua anamnese está pendente. Complete para seu treinador ajustar suas zonas.
+          </span>
+          <Link
+            href="/perfil"
+            prefetch={true}
+            className="shrink-0 font-semibold text-primary underline underline-offset-2"
+          >
+            Preencher
+          </Link>
+        </div>
+      ) : null}
+
       {nextGoal ? (
-        <section className="flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-surface p-4 text-sm">
+        <section className="flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-surface px-4 py-3 text-sm">
           <div>
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Próxima prova</p>
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Próxima prova</p>
             <p className="font-semibold">{nextGoal.name}</p>
           </div>
           <span className="rounded-full bg-accent px-3 py-1 tabular-nums text-xs font-bold text-accent-foreground">
             {nextGoal.countdownDays === 0
               ? 'É hoje'
-              : `Faltam ${nextGoal.countdownDays} dia(s)`}
+              : `Faltam ${nextGoal.countdownDays} d`}
           </span>
         </section>
       ) : null}
 
       {!workout || workout.type === 'rest' ? (
         <section className="rounded-[var(--radius-lg)] border border-dashed border-border bg-surface p-6">
-          <p className="tabular-nums text-xs text-muted-foreground">{todayIso}</p>
+          <p className="tabular-nums text-xs text-muted-foreground">{formatIsoPtBr(todayIso)}</p>
           <h2 className="mt-1 text-lg font-bold">Dia de descanso</h2>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Nenhum treino prescrito para hoje. Aproveite para recuperar ou confira a aba Semana.
+            Nenhum treino prescrito para hoje. Aproveite para recuperar ou confira sua planilha.
           </p>
           <Link
             href="/semana"
+            prefetch={true}
             className="mt-4 inline-flex h-10 items-center rounded-[var(--radius-md)] border border-border px-4 text-sm font-semibold hover:bg-surface-muted"
           >
-            Ver semana
+            Ver planilha
           </Link>
         </section>
       ) : (
         <article className="space-y-5 rounded-[var(--radius-lg)] border border-border bg-surface p-5">
           <header className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <p className="tabular-nums text-xs text-muted-foreground">{workout.scheduledOn}</p>
-              <h2 className="mt-0.5 text-xl font-bold">{workout.title}</h2>
-              <p className="mt-1 tabular-nums text-sm text-muted-foreground">
-                {(workout.plannedDistanceM / 1000).toFixed(2).replace('.', ',')} km •{' '}
-                {Math.round(workout.plannedDurationS / 60)} min
+              <p className="tabular-nums text-xs text-muted-foreground">
+                {formatIsoPtBr(workout.scheduledOn)}
               </p>
+              <h2 className="mt-0.5 text-xl font-bold">{workout.title}</h2>
             </div>
             <span className="rounded-full border border-border px-2.5 py-0.5 text-xs font-semibold">
-              {workout.status}
+              {STATUS_LABELS[workout.status]}
             </span>
           </header>
 
-          {workout.zones.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {workout.zones.map((z) => (
-                <span
-                  key={z.z}
-                  className={`rounded px-2 py-0.5 tabular-nums text-[11px] font-semibold ${ZONE_COLOR_CLASS[z.z] ?? 'bg-surface-muted'}`}
-                >
-                  Z{z.z}: {formatPaceSecPerKm(z.min_s_km)}–{formatPaceSecPerKm(z.max_s_km)}
-                </span>
-              ))}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-[var(--radius-md)] border border-border bg-background p-3.5">
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Distância</p>
+              <p className="mt-1 font-display text-2xl font-bold tabular-nums">
+                {(workout.plannedDistanceM / 1000).toFixed(1).replace('.', ',')} km
+              </p>
             </div>
-          ) : null}
+            <div className="rounded-[var(--radius-md)] border border-border bg-background p-3.5">
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Ritmo alvo</p>
+              <p className="mt-1 font-display text-2xl font-bold tabular-nums">
+                {resolveTargetPaceLabel(workout)}
+              </p>
+            </div>
+          </div>
 
-          <ol className="space-y-2 border-t border-border pt-4 text-sm">
-            {previewLines.map((line, index) => (
-              <li
-                key={index}
-                className="rounded-[var(--radius-md)] border border-border bg-background px-3 py-2.5 tabular-nums"
-              >
-                <span className="mr-2 font-bold text-primary">{index + 1}.</span>
-                {line}
-              </li>
-            ))}
-          </ol>
+          <WorkoutStrip structure={workout.structure} paceZones={workout.zones} />
+
+          <div className="space-y-2 border-t border-border pt-4">
+            {workout.structure.steps.map((step, index) => {
+              if (step.kind === 'repeat') {
+                return (
+                  <div
+                    key={index}
+                    className="rounded-[var(--radius-md)] border border-border bg-surface-muted/40 p-3"
+                  >
+                    <p className="text-xs font-bold uppercase tracking-wide text-foreground">
+                      {STEP_KIND_LABELS.repeat} · {step.times}x
+                    </p>
+                    <div className="mt-2 space-y-1.5 border-l-2 border-border pl-3">
+                      {step.steps.map((inner, innerIdx) => (
+                        <div
+                          key={innerIdx}
+                          className={`flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border border-l-4 bg-surface px-3 py-2 text-sm ${ZONE_BORDER_CLASS[getStepVisualZone(inner)] ?? 'border-l-primary'}`}
+                        >
+                          <span className="font-medium">
+                            {STEP_KIND_LABELS[inner.kind]}
+                            {inner.label ? ` — ${inner.label}` : ''}
+                          </span>
+                          <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
+                            {formatStepSummary(inner, workout.zones)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={index}
+                  className={`flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-border border-l-4 bg-background px-3 py-2.5 text-sm ${ZONE_BORDER_CLASS[getStepVisualZone(step)] ?? 'border-l-primary'}`}
+                >
+                  <span className="font-medium">
+                    {STEP_KIND_LABELS[step.kind]}
+                    {step.label ? ` — ${step.label}` : ''}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
+                    {formatStepSummary(step, workout.zones)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
 
           {workout.coachNotes ? (
             <p className="rounded-[var(--radius-md)] bg-surface-muted/60 p-3 text-xs text-foreground">
@@ -105,7 +193,8 @@ export function TodayWorkoutView({
           <div className="space-y-2 pt-2">
             <Link
               href={`/registrar?workoutId=${workout.id}`}
-              className="inline-flex h-11 w-full items-center justify-center rounded-[var(--radius-md)] bg-primary px-5 text-sm font-semibold text-primary-foreground hover:opacity-90"
+              prefetch={true}
+              className="inline-flex h-12 w-full items-center justify-center rounded-[var(--radius-md)] bg-accent px-5 text-sm font-bold text-accent-foreground shadow-xs transition-opacity hover:opacity-90"
             >
               Registrar corrida
             </Link>

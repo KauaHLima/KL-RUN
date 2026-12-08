@@ -1,90 +1,50 @@
 import Link from 'next/link';
-import messages from '@/messages/pt-BR.json';
+import { redirect } from 'next/navigation';
+import { KloopLogo } from '@/components/brand/kloop-logo';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { getServerSession, resolveRoleHome } from '@/lib/auth/session';
 
-const zones = [
-  { id: 'Z1', color: 'bg-zone-1', pace: '05:45/km' },
-  { id: 'Z2', color: 'bg-zone-2', pace: '05:10/km' },
-  { id: 'Z3', color: 'bg-zone-3', pace: '04:40/km' },
-  { id: 'Z4', color: 'bg-zone-4', pace: '04:15/km' },
-  { id: 'Z5', color: 'bg-zone-5', pace: '03:55/km' },
-];
+export default async function HomePage() {
+  const session = await getServerSession();
+  if (session) {
+    redirect(resolveRoleHome(session.membership?.role ?? null));
+  }
 
-export default function HomePage() {
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="mx-auto flex max-w-4xl items-center justify-between border-b border-border px-4 py-4">
-        <span className="font-display text-lg font-bold tracking-tight">
-          {messages.brand.name}
-        </span>
-        <div className="flex items-center gap-2">
-          <Link
-            href="/cadastro"
-            className="rounded-[var(--radius-md)] bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
-          >
-            Criar conta
-          </Link>
-          <Link
-            href="/login"
-            className="rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium text-foreground hover:bg-surface-muted"
-          >
-            {messages.home.loginCta}
-          </Link>
+    <main className="flex min-h-screen flex-col bg-background text-foreground">
+      <header className="border-b border-border bg-surface">
+        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:px-6">
+          <KloopLogo size="md" />
           <ThemeToggle />
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 py-12">
-        <p className="inline-block rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground">
-          {messages.home.eyebrow}
-        </p>
-        <h1 className="mt-4 max-w-2xl text-3xl font-bold leading-tight sm:text-4xl">
-          {messages.home.title}
+      <section className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center px-4 py-16 text-center sm:px-6">
+        <h1 className="font-display text-4xl font-bold tracking-tight sm:text-5xl">
+          Gestão de treinos para assessorias de corrida
         </h1>
-        <p className="mt-3 max-w-xl text-base text-muted-foreground">
-          {messages.home.description}
+        <p className="mt-4 max-w-lg text-base text-muted-foreground sm:text-lg">
+          Prescreva planilhas estruturadas, acompanhe a aderência dos atletas e centralize feedbacks
+          em um só lugar.
         </p>
 
-        <div className="mt-8 flex flex-wrap gap-3">
+        <div className="mt-8 flex w-full flex-col justify-center gap-3 sm:w-auto sm:flex-row">
           <Link
-            href="/hoje"
-            className="inline-flex h-11 items-center rounded-[var(--radius-md)] bg-primary px-5 text-sm font-semibold text-primary-foreground hover:opacity-90"
+            href="/login"
+            prefetch={true}
+            className="inline-flex h-11 items-center justify-center rounded-[var(--radius-md)] bg-primary px-6 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            {messages.home.athleteCta}
+            Entrar
           </Link>
           <Link
-            href="/atletas"
-            className="inline-flex h-11 items-center rounded-[var(--radius-md)] border border-border bg-surface px-5 text-sm font-semibold text-foreground hover:bg-surface-muted"
+            href="/cadastro"
+            prefetch={true}
+            className="inline-flex h-11 items-center justify-center rounded-[var(--radius-md)] border border-border bg-surface px-6 text-sm font-semibold text-foreground transition-colors hover:bg-surface-muted"
           >
-            {messages.home.coachCta}
+            Criar conta para assessoria
           </Link>
         </div>
-
-        <section
-          aria-label={messages.home.zonesLabel}
-          className="mt-12 rounded-[var(--radius-lg)] border border-border bg-surface p-5"
-        >
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {messages.home.zonesLabel}
-          </p>
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
-            {zones.map((zone) => (
-              <div
-                key={zone.id}
-                className="rounded-[var(--radius-md)] border border-border p-3"
-              >
-                <div className="flex items-center gap-2">
-                  <span className={`h-2.5 w-2.5 rounded-full ${zone.color}`} />
-                  <span className="font-display text-sm font-bold">{zone.id}</span>
-                </div>
-                <p className="mt-1 tabular-nums text-xs text-muted-foreground">
-                  {zone.pace}
-                </p>
-              </div>
-            ))}
-          </div>
-        </section>
-      </main>
-    </div>
+      </section>
+    </main>
   );
 }

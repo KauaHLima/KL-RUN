@@ -8,10 +8,11 @@ export default async function AthleteTodayPage() {
     timezone: 'America/Sao_Paulo',
     workout: null,
     nextGoal: null,
+    anamnesisPending: false,
   }));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <header>
         <h1 className="text-2xl font-bold tracking-tight">
           {messages.pages.athleteToday.title}
@@ -21,6 +22,7 @@ export default async function AthleteTodayPage() {
         todayIso={data.todayIso}
         workout={data.workout}
         nextGoal={data.nextGoal}
+        anamnesisPending={data.anamnesisPending}
       />
     </div>
   );

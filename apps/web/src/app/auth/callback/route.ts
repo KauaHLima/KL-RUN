@@ -1,48 +1,95 @@
-import { NextResponse } from 'next/server';
-import { defaultHomeForRole, type OrgRole } from '@/domain/auth/roles';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { NextResponse, type NextRequest } from 'next/server';
+import { createServerClient } from '@supabase/ssr';
+import { canRoleAccessPath, type OrgRole } from '@/domain/auth/roles';
+import { resolveRoleHome, sanitizeInternalRedirect } from '@/lib/auth/routing';
 
-export async function GET(request: Request) {
+function redirectToLoginError(origin: string) {
+  return NextResponse.redirect(new URL('/login?error=google_auth', origin));
+}
+
+export async function GET(request: NextRequest) {
   const url = new URL(request.url);
   const code = url.searchParams.get('code');
-  const next = url.searchParams.get('next');
-  const safeNext = next && next.startsWith('/') && !next.startsWith('//') ? next : null;
+  const oauthError = url.searchParams.get('error');
+  const safeNext = sanitizeInternalRedirect(url.searchParams.get('next'));
 
-  if (code) {
-    const supabase = await createSupabaseServerClient();
-    await supabase.auth.exchangeCodeForSession(code);
+  if (oauthError || !code) {
+    return redirectToLoginError(url.origin);
+  }
 
-    const { data: userData } = await supabase.auth.getUser();
-    if (userData.user) {
-      const meta = userData.user.user_metadata ?? {};
-      const displayName =
-        (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
-        (typeof meta.name === 'string' && meta.name.trim()) ||
-        userData.user.email?.split('@')[0] ||
-        'Usuário';
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return redirectToLoginError(url.origin);
+  }
 
-      await supabase.from('profiles').upsert(
-        { id: userData.user.id, full_name: displayName },
-        { onConflict: 'id', ignoreDuplicates: true },
-      );
+  const pendingCookies: Array<{
+    name: string;
+    value: string;
+    options?: Parameters<NextResponse['cookies']['set']>[2];
+  }> = [];
 
-      const { data: membership } = await supabase
-        .from('memberships')
-        .select('role')
-        .eq('user_id', userData.user.id)
-        .eq('status', 'active')
-        .limit(1)
-        .maybeSingle();
+  const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet) {
+        for (const cookie of cookiesToSet) {
+          pendingCookies.push(cookie);
+        }
+      },
+    },
+  });
 
-      if (membership?.role) {
-        return NextResponse.redirect(
-          new URL(safeNext ?? defaultHomeForRole(membership.role as OrgRole), url.origin),
-        );
-      }
+  const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+  if (exchangeError) {
+    return redirectToLoginError(url.origin);
+  }
 
-      return NextResponse.redirect(new URL('/assessoria', url.origin));
+  const { data: userData } = await supabase.auth.getUser();
+  const user = userData.user;
+  if (!user) {
+    return redirectToLoginError(url.origin);
+  }
+
+  const meta = user.user_metadata ?? {};
+  const displayName =
+    (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+    (typeof meta.name === 'string' && meta.name.trim()) ||
+    user.email?.split('@')[0] ||
+    'Usuário';
+
+  await supabase.from('profiles').upsert(
+    { id: user.id, full_name: displayName },
+    { onConflict: 'id', ignoreDuplicates: true },
+  );
+
+  let target = '/onboarding';
+
+  if (safeNext && (safeNext.startsWith('/convite/') || safeNext === '/login')) {
+    target = safeNext;
+  } else {
+    const { data: membership } = await supabase
+      .from('memberships')
+      .select('role')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
+      .limit(1)
+      .maybeSingle();
+
+    if (membership?.role) {
+      const role = membership.role as OrgRole;
+      target =
+        safeNext && canRoleAccessPath(role, safeNext) ? safeNext : resolveRoleHome(role);
+    } else {
+      target = '/onboarding';
     }
   }
 
-  return NextResponse.redirect(new URL(safeNext ?? '/login', url.origin));
+  const response = NextResponse.redirect(new URL(target, url.origin));
+  for (const cookie of pendingCookies) {
+    response.cookies.set(cookie.name, cookie.value, cookie.options);
+  }
+  return response;
 }

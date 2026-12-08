@@ -5,20 +5,26 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import messages from '@/messages/pt-BR.json';
 import { Button } from '@/components/ui/button';
-import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import {
   sendMagicLinkAction,
   signInWithPasswordAction,
 } from '@/modules/auth/actions';
+import { EmailAuthDivider, GoogleAuthButton } from '@/modules/auth/ui/google-auth-button';
 
-export function LoginForm() {
+export function LoginForm({
+  nextPath,
+  initialError,
+}: {
+  nextPath?: string | null;
+  initialError?: string | null;
+}) {
   const router = useRouter();
   const [mode, setMode] = React.useState<'password' | 'magic'>('password');
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [loading, setLoading] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{ type: 'ok' | 'error'; text: string } | null>(
-    null,
+    () => (initialError ? { type: 'error', text: initialError } : null),
   );
 
   async function handleSubmit(event: React.FormEvent) {
@@ -39,7 +45,7 @@ export function LoginForm() {
 
     if (mode === 'password') {
       const target =
-        result.data && 'redirectTo' in result.data ? result.data.redirectTo : '/assessoria';
+        result.data && 'redirectTo' in result.data ? result.data.redirectTo : '/atletas';
       router.push(target);
       router.refresh();
       return;
@@ -48,30 +54,17 @@ export function LoginForm() {
     setFeedback({ type: 'ok', text: result.message ?? '' });
   }
 
-  async function handleGoogleLogin() {
-    setLoading(true);
-    setFeedback(null);
-    try {
-      const supabase = createSupabaseBrowserClient();
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
-        },
-      });
-      if (error) {
-        setLoading(false);
-        setFeedback({ type: 'error', text: 'Não foi possível iniciar o login com Google.' });
-      }
-    } catch {
-      setLoading(false);
-      setFeedback({ type: 'error', text: 'Credenciais públicas do Supabase não configuradas.' });
-    }
-  }
-
   return (
     <section className="rounded-[var(--radius-lg)] border border-border bg-surface p-6">
-      <div className="mb-5 grid grid-cols-2 gap-1 rounded-[var(--radius-md)] bg-surface-muted p-1">
+      <GoogleAuthButton
+        next={nextPath}
+        disabled={loading}
+        onError={(text) => setFeedback({ type: 'error', text })}
+      />
+
+      <EmailAuthDivider />
+
+      <div className="mb-4 grid grid-cols-2 gap-1 rounded-[var(--radius-md)] bg-surface-muted p-1">
         <button
           type="button"
           onClick={() => setMode('password')}
@@ -142,34 +135,22 @@ export function LoginForm() {
               ? messages.auth.signInButton
               : messages.auth.sendMagicLinkButton}
         </Button>
-
-        <div className="relative py-1 text-center text-xs text-muted-foreground">
-          <span>ou</span>
-        </div>
-
-        <Button
-          type="button"
-          variant="outline"
-          disabled={loading}
-          onClick={handleGoogleLogin}
-          className="w-full"
-        >
-          Continuar com Google
-        </Button>
       </form>
 
       <div className="mt-4 flex flex-col items-center gap-2 text-center">
         <Link
           href="/recuperar-senha"
+          prefetch={true}
           className="text-xs font-medium text-muted-foreground underline hover:text-foreground"
         >
           {messages.auth.forgotPasswordLink}
         </Link>
         <Link
           href="/cadastro"
+          prefetch={true}
           className="text-xs font-semibold text-primary underline hover:opacity-80"
         >
-          Criar conta (nova assessoria)
+          Criar conta para assessoria
         </Link>
       </div>
     </section>

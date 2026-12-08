@@ -38,9 +38,9 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('push', (event) => {
-  const data = event.data ? event.data.json() : { title: 'Cadência', body: 'Nova atualização.' };
+  const data = event.data ? event.data.json() : { title: 'KLOOP', body: 'Nova atualização.' };
   event.waitUntil(
-    self.registration.showNotification(data.title || 'Cadência', {
+    self.registration.showNotification(data.title || 'KLOOP', {
       body: data.body || '',
       icon: '/icons/icon-192.svg',
       data: { href: data.href || '/hoje' },

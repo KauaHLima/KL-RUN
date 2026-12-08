@@ -7,7 +7,9 @@ import {
   getLocalDateInTimezone,
   transitionWorkoutStatus,
 } from './state-machine';
-import { calculateWorkoutTotals } from './totals';
+import { formatWorkoutPreview } from './preview';
+import { translateWorkoutToGarminPayload } from './garmin-translator';
+import { calculateWorkoutTotals, estimateLeafMetrics } from './totals';
 
 describe('workouts schema & totals', () => {
   it('validates section 7.2 structured workout and computes totals', () => {
@@ -83,11 +85,171 @@ describe('workouts schema & totals', () => {
       }),
     ).toThrow();
 
-    // Passo sem distance_m nem duration_s
+    // Passo sem distance_m nem duration_s (e sem duration_type: 'open')
     expect(() =>
       parseWorkoutStructure({
         version: 1,
         steps: [{ kind: 'work', zone: 3 }],
+      }),
+    ).toThrow();
+  });
+
+  it('supports time-only steps without km, open/lap steps, and dynamic pace/zone calculations', () => {
+    // 1. Etapa só por tempo sem km e sem objetivo
+    const timeOnly = parseWorkoutStructure({
+      version: 1,
+      steps: [{ kind: 'work', duration_type: 'time', duration_s: 1800, target_type: 'none' }],
+    });
+    expect(calculateWorkoutTotals(timeOnly)).toEqual({
+      plannedDistanceM: 0,
+      plannedDurationS: 1800,
+    });
+
+    // 2. 40 min (2400s) a 5:00/km (300s/km) = 8,0 km (8000 m)
+    const tempo40 = parseWorkoutStructure({
+      version: 1,
+      steps: [
+        {
+          kind: 'work',
+          duration_type: 'time',
+          duration_s: 2400,
+          target_type: 'pace',
+          target_pace_s_per_km: 300,
+        },
+      ],
+    });
+    const tempoStep = tempo40.steps[0];
+    expect(tempoStep?.kind).toBe('work');
+    if (tempoStep && tempoStep.kind !== 'repeat') {
+      const est = estimateLeafMetrics(tempoStep);
+      expect(est.distanceM).toBe(8000);
+      expect(est.distanceIsEstimated).toBe(true);
+      expect(est.durationS).toBe(2400);
+    }
+    expect(calculateWorkoutTotals(tempo40)).toEqual({
+      plannedDistanceM: 8000,
+      plannedDurationS: 2400,
+    });
+
+    // 3. 10 km (10000 m) a 4:30/km (270s/km) = 45:00 (2700 s)
+    const dist10k = parseWorkoutStructure({
+      version: 1,
+      steps: [
+        {
+          kind: 'work',
+          duration_type: 'distance',
+          distance_m: 10000,
+          target_type: 'pace',
+          target_pace_s_per_km: 270,
+        },
+      ],
+    });
+    expect(calculateWorkoutTotals(dist10k)).toEqual({
+      plannedDistanceM: 10000,
+      plannedDurationS: 2700,
+    });
+
+    // 4. Repetição 8x (2 min @ 4:00/km + 1 min @ 6:00/km)
+    const repeat8x = parseWorkoutStructure({
+      version: 1,
+      steps: [
+        {
+          kind: 'repeat',
+          times: 8,
+          steps: [
+            {
+              kind: 'work',
+              duration_type: 'time',
+              duration_s: 120,
+              target_type: 'pace',
+              target_pace_s_per_km: 240,
+            },
+            {
+              kind: 'recovery',
+              duration_type: 'time',
+              duration_s: 60,
+              target_type: 'pace',
+              target_pace_s_per_km: 360,
+            },
+          ],
+        },
+      ],
+    });
+    // Cada volta: 500m (120/240 km) + 167m (60/360 km) = 667m -> 8x = 5336m; tempo = 8 * 180s = 1440s
+    expect(calculateWorkoutTotals(repeat8x)).toEqual({
+      plannedDistanceM: 8 * (500 + 167),
+      plannedDurationS: 8 * 180,
+    });
+
+    // 5. Estimativa via zona de ritmo vigente
+    const zones = timeTrialZoneCalculator.calculate({ distanceM: 5000, durationS: 1250 });
+    const z4 = zones.find((z) => z.z === 4);
+    expect(z4).toBeDefined();
+    const byZone = parseWorkoutStructure({
+      version: 1,
+      steps: [
+        {
+          kind: 'work',
+          duration_type: 'time',
+          duration_s: 1200,
+          target_type: 'zone',
+          target_zone: 4,
+        },
+      ],
+    });
+    const zoneTotals = calculateWorkoutTotals(byZone, zones);
+    const expectedMidPace = Math.round(((z4?.min_s_km ?? 0) + (z4?.max_s_km ?? 0)) / 2);
+    expect(zoneTotals.plannedDistanceM).toBe(Math.round((1200 * 1000) / expectedMidPace));
+    expect(zoneTotals.plannedDurationS).toBe(1200);
+
+    // 6. Modo livre (open/lap), preview e tradução Garmin com ritmo alvo explícito
+    const openAndPace = parseWorkoutStructure({
+      version: 1,
+      steps: [
+        { kind: 'warmup', duration_type: 'open', target_type: 'none' },
+        {
+          kind: 'work',
+          duration_type: 'time',
+          duration_s: 600,
+          target_type: 'pace',
+          target_pace_s_per_km: 300,
+        },
+      ],
+    });
+    expect(formatWorkoutPreview(openAndPace)).toEqual([
+      'Aquecimento: Livre (Lap)',
+      'Trabalho: 10:00 a 05:00/km',
+    ]);
+    const garminPayload = translateWorkoutToGarminPayload({
+      title: 'Ritmo',
+      structure: openAndPace,
+    });
+    expect(garminPayload.steps[0]).toMatchObject({ durationType: 'OPEN', targetType: 'OPEN' });
+    expect(garminPayload.steps[1]).toMatchObject({ durationType: 'TIME', targetType: 'PACE' });
+
+    // 7. Validações explícitas de duração/meta inconsistentes
+    expect(() =>
+      parseWorkoutStructure({
+        version: 1,
+        steps: [{ kind: 'work', duration_type: 'distance', target_type: 'none' }],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseWorkoutStructure({
+        version: 1,
+        steps: [{ kind: 'work', duration_type: 'time', target_type: 'none' }],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseWorkoutStructure({
+        version: 1,
+        steps: [{ kind: 'work', duration_type: 'open', target_type: 'zone' }],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseWorkoutStructure({
+        version: 1,
+        steps: [{ kind: 'work', duration_type: 'open', target_type: 'pace' }],
       }),
     ).toThrow();
   });

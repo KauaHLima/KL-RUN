@@ -1,11 +1,13 @@
 @import 'tailwindcss';
 
-:root {
-  /* Marca */
+:root,
+:root[data-theme='nitro-lime'] {
+  /* Marca (Nitro Lime — padrão) */
   --brand-ink: #101820;
   --brand-paper: #f4f6f3;
-  --brand-teal: #0e5a64;
-  --brand-lime: #d4f24a;
+  --brand-primary: #0e5a64;
+  --brand-accent: #d4f24a;
+  --brand-on-accent: #101820;
   --brand-alert: #d9482b;
 
   /* Superfícies e texto (modo claro) */
@@ -15,13 +17,13 @@
   --surface-muted: #e8ece6;
   --border: #d0d7ce;
   --muted-foreground: #46535f;
-  --primary: var(--brand-teal);
+  --primary: var(--brand-primary);
   --primary-foreground: #ffffff;
-  --accent: var(--brand-lime);
-  --accent-foreground: var(--brand-ink);
+  --accent: var(--brand-accent);
+  --accent-foreground: var(--brand-on-accent);
   --destructive: var(--brand-alert);
   --destructive-foreground: #ffffff;
-  --ring: var(--brand-teal);
+  --ring: var(--brand-primary);
 
   /* Zonas de ritmo Z1–Z5 (separadas das cores de marca) */
   --zone-1: #4a7c9b;
@@ -35,14 +37,18 @@
   --radius-lg: 0.875rem;
 }
 
-.dark {
+.dark,
+.dark[data-theme='nitro-lime'] {
+  --brand-primary: #1f8a96;
+  --brand-accent: #d4f24a;
+  --brand-on-accent: #101820;
   --background: #101820;
   --foreground: #f4f6f3;
   --surface: #17222d;
   --surface-muted: #1e2c3a;
   --border: #2a3b4c;
   --muted-foreground: #a5b4c2;
-  --primary: #27838f;
+  --primary: #1f8a96;
   --primary-foreground: #ffffff;
   --accent: #d4f24a;
   --accent-foreground: #101820;
@@ -55,6 +61,122 @@
   --zone-3: #e3a73b;
   --zone-4: #eb7c4b;
   --zone-5: #d95555;
+}
+
+/* Tema 02: Coral Tartan */
+:root[data-theme='coral-tartan'] {
+  --brand-primary: #e04e34;
+  --brand-accent: #ff6b35;
+  --brand-on-accent: #ffffff;
+  --primary: #c83e26;
+  --primary-foreground: #ffffff;
+  --accent: #c84b1e;
+  --accent-foreground: #ffffff;
+  --ring: #e04e34;
+}
+
+.dark[data-theme='coral-tartan'] {
+  --brand-primary: #e04e34;
+  --brand-accent: #ff6b35;
+  --brand-on-accent: #ffffff;
+  --background: #0b132b;
+  --surface: #131e3d;
+  --surface-muted: #1b2a52;
+  --border: #293b6b;
+  --primary: #e04e34;
+  --primary-foreground: #ffffff;
+  --accent: #ff6b35;
+  --accent-foreground: #ffffff;
+  --ring: #ff6b35;
+}
+
+/* Tema 03: Cyber Blue */
+:root[data-theme='cyber-blue'] {
+  --brand-primary: #00d2ff;
+  --brand-accent: #d1ff00;
+  --brand-on-accent: #0f1123;
+  --primary: #006f8f;
+  --primary-foreground: #ffffff;
+  --accent: #d1ff00;
+  --accent-foreground: #0f1123;
+  --ring: #006f8f;
+}
+
+.dark[data-theme='cyber-blue'] {
+  --brand-primary: #00d2ff;
+  --brand-accent: #d1ff00;
+  --brand-on-accent: #0f1123;
+  --background: #0f1123;
+  --surface: #171a33;
+  --surface-muted: #202447;
+  --border: #2e3461;
+  --primary: #00d2ff;
+  --primary-foreground: #0f1123;
+  --accent: #d1ff00;
+  --accent-foreground: #0f1123;
+  --ring: #00d2ff;
+}
+
+/* Tema 04: Sunset Berry */
+:root[data-theme='sunset-berry'] {
+  --brand-primary: #d81b60;
+  --brand-accent: #ff7a00;
+  --brand-on-accent: #ffffff;
+  --primary: #c2185b;
+  --primary-foreground: #ffffff;
+  --accent: #c75b00;
+  --accent-foreground: #ffffff;
+  --ring: #d81b60;
+}
+
+.dark[data-theme='sunset-berry'] {
+  --brand-primary: #d81b60;
+  --brand-accent: #ff7a00;
+  --brand-on-accent: #ffffff;
+  --background: #12131a;
+  --surface: #1c1d27;
+  --surface-muted: #262836;
+  --border: #36394d;
+  --primary: #d81b60;
+  --primary-foreground: #ffffff;
+  --accent: #ff7a00;
+  --accent-foreground: #ffffff;
+  --ring: #ff7a00;
+}
+
+/* Tema 05: Mono Track */
+:root[data-theme='mono-track'] {
+  --brand-primary: #0a0a0a;
+  --brand-accent: #18181b;
+  --brand-on-accent: #ffffff;
+  --background: #fafafa;
+  --foreground: #0a0a0a;
+  --surface: #ffffff;
+  --surface-muted: #f0f0f2;
+  --border: #d4d4d8;
+  --muted-foreground: #52525b;
+  --primary: #0a0a0a;
+  --primary-foreground: #ffffff;
+  --accent: #18181b;
+  --accent-foreground: #ffffff;
+  --ring: #0a0a0a;
+}
+
+.dark[data-theme='mono-track'] {
+  --brand-primary: #ffffff;
+  --brand-accent: #ffffff;
+  --brand-on-accent: #0a0a0a;
+  --background: #0a0a0a;
+  --foreground: #ffffff;
+  --surface: #141417;
+  --surface-muted: #1e1e22;
+  --border: #2e2e34;
+  --muted-foreground: #a1a1aa;
+  --primary: #ffffff;
+  --primary-foreground: #0a0a0a;
+  --accent: #ffffff;
+  --accent-foreground: #0a0a0a;
+  --ring: #ffffff;
 }
 
 @theme inline {
@@ -108,4 +230,39 @@ h4 {
 :focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+
+@keyframes kloop-track-flow {
+  0% {
+    stroke-dashoffset: 180;
+    opacity: 0.45;
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes kloop-mark-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.kloop-splash-mark {
+  animation: kloop-mark-in 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.kloop-track-animate {
+  stroke-dasharray: 180;
+  stroke-dashoffset: 180;
+  animation: kloop-track-flow 760ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }

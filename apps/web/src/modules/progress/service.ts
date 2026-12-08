@@ -17,6 +17,7 @@ import {
   getLocalDateInTimezone,
   type WorkoutStatus,
 } from '@/domain/workouts/state-machine';
+import { getServerSession } from '@/lib/auth/session';
 import { ForbiddenError } from '@/lib/errors';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
@@ -24,6 +25,12 @@ export interface ThreeKmEvolutionPoint {
   testedOn: string;
   durationS: number;
   paceSecPerKm: number;
+}
+
+export interface ProgressActivityPoint {
+  dateIso: string;
+  distanceM: number;
+  durationS: number;
 }
 
 export async function recalculateAthletePersonalRecords(
@@ -73,18 +80,14 @@ export async function recalculateAthletePersonalRecords(
 }
 
 export async function getAthleteProgressData() {
-  const supabase = await createSupabaseServerClient();
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData.user) throw new ForbiddenError();
+  const [session, supabase] = await Promise.all([
+    getServerSession(),
+    createSupabaseServerClient(),
+  ]);
+  if (!session) throw new ForbiddenError();
 
-  const userId = authData.user.id;
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('timezone')
-    .eq('id', userId)
-    .maybeSingle();
-
-  const timezone = String(profile?.timezone ?? 'America/Sao_Paulo');
+  const userId = session.user.id;
+  const timezone = session.profile.timezone;
   const now = new Date();
   const todayIso = getLocalDateInTimezone(now, timezone);
 
@@ -160,12 +163,20 @@ export async function getAthleteProgressData() {
     };
   });
 
+  const activityPoints: ProgressActivityPoint[] = metricActivities.map((a) => ({
+    dateIso: getLocalDateInTimezone(a.startedAt, timezone),
+    distanceM: a.distanceM,
+    durationS: a.durationS,
+  }));
+
   return {
+    todayIso,
     volume,
     avgPaceSecPerKm,
     adherence,
     nextGoal,
     threeKmEvolution,
+    activityPoints,
     currentRecords,
     recordHistory: history.map((h) => ({
       distanceKey: h.distanceKey,

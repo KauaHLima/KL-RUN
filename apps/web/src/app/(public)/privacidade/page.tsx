@@ -4,7 +4,7 @@ export default function PrivacyPage() {
       <p className="inline-block rounded bg-destructive px-2.5 py-1 text-xs font-bold text-white">
         TEXTO PROVISÓRIO — REVISAR COM ADVOGADO
       </p>
-      <h1 className="text-2xl font-bold">Política de Privacidade — Cadência</h1>
+      <h1 className="text-2xl font-bold">Política de Privacidade — KLOOP</h1>
       <section className="space-y-2">
         <h2 className="text-base font-semibold">1. Dados coletados e saúde (LGPD art. 11)</h2>
         <p>

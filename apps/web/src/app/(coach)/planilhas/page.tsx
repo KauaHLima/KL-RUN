@@ -1,4 +1,3 @@
-import messages from '@/messages/pt-BR.json';
 import { listCoachDashboardAthletes } from '@/modules/coach/service';
 import { createSupabasePlansRepository } from '@/modules/plans/repository';
 import { PlansManager } from '@/modules/plans/ui/plans-manager';
@@ -10,23 +9,15 @@ export default async function CoachPlansPage() {
   try {
     const repo = await createSupabasePlansRepository();
     const actor = await repo.getActor();
-    if (actor) {
-      plans = await repo.listPlans(actor.orgId);
-    }
-    const dash = await listCoachDashboardAthletes();
+    const [loadedPlans, dash] = await Promise.all([
+      actor ? repo.listPlans(actor.orgId) : Promise.resolve([]),
+      listCoachDashboardAthletes(),
+    ]);
+    plans = loadedPlans;
     athletes = dash.athletes.map((a) => ({ athleteId: a.athleteId, fullName: a.fullName }));
   } catch {
     plans = [];
   }
 
-  return (
-    <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight">
-          {messages.pages.coachPlans.title}
-        </h1>
-      </header>
-      <PlansManager plans={plans} athletes={athletes} />
-    </div>
-  );
+  return <PlansManager plans={plans} athletes={athletes} />;
 }

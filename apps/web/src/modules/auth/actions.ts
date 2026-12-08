@@ -1,13 +1,17 @@
 'use server';
 
+import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { isAppError } from '@/lib/errors';
 import {
+  acceptInvitationForCurrentUser,
+  completeGoogleOnboarding,
   registerByInvitation,
   registerOwnerWithOrganization,
   requestPasswordReset,
   sendMagicLink,
   signInWithPassword,
+  signOutCurrentUser,
 } from './service';
 
 const passwordLoginSchema = z.object({
@@ -91,11 +95,6 @@ const registerOwnerSchema = z.object({
   password: z.string().min(8).max(128),
   birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   orgName: z.string().trim().min(2).max(120),
-  orgSlug: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^[a-z0-9-]+$/),
   termsAccepted: z.boolean(),
 });
 
@@ -107,7 +106,7 @@ export async function registerOwnerAction(raw: unknown): Promise<
     return {
       ok: false,
       code: 'VALIDATION_ERROR',
-      message: 'Preencha todos os campos (slug só letras minúsculas, números e hífen).',
+      message: 'Preencha todos os campos obrigatórios corretamente.',
     };
   }
   try {
@@ -129,7 +128,7 @@ export async function registerOwnerAction(raw: unknown): Promise<
 
 export async function registerByInvitationAction(
   raw: unknown,
-): Promise<ActionResult<{ orgId: string }>> {
+): Promise<ActionResult<{ orgId: string; redirectTo: string }>> {
   const parsed = registerInviteSchema.safeParse(raw);
   if (!parsed.success) {
     return {
@@ -140,8 +139,66 @@ export async function registerByInvitationAction(
   }
   try {
     const result = await registerByInvitation(parsed.data);
-    return { ok: true, data: { orgId: result.orgId } };
+    return { ok: true, data: { orgId: result.orgId, redirectTo: result.redirectTo } };
   } catch (error) {
     return mapError(error);
   }
+}
+
+const onboardingSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  orgName: z.string().trim().min(2).max(120),
+  termsAccepted: z.boolean(),
+});
+
+const acceptInviteAuthenticatedSchema = z.object({
+  token: z.string().min(16),
+  fullName: z.string().trim().min(2).max(120),
+  birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  termsAccepted: z.boolean(),
+  healthDataAccepted: z.boolean(),
+});
+
+export async function completeGoogleOnboardingAction(
+  raw: unknown,
+): Promise<ActionResult<{ redirectTo: string }>> {
+  const parsed = onboardingSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      message: 'Preencha todos os campos obrigatórios corretamente.',
+    };
+  }
+  try {
+    const result = await completeGoogleOnboarding(parsed.data);
+    return { ok: true, data: { redirectTo: result.redirectTo } };
+  } catch (error) {
+    return mapError(error);
+  }
+}
+
+export async function acceptInvitationForCurrentUserAction(
+  raw: unknown,
+): Promise<ActionResult<{ orgId: string; redirectTo: string }>> {
+  const parsed = acceptInviteAuthenticatedSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      message: 'Preencha todos os campos obrigatórios corretamente.',
+    };
+  }
+  try {
+    const result = await acceptInvitationForCurrentUser(parsed.data);
+    return { ok: true, data: { orgId: result.orgId, redirectTo: result.redirectTo } };
+  } catch (error) {
+    return mapError(error);
+  }
+}
+
+export async function signOutAction() {
+  await signOutCurrentUser();
+  redirect('/login');
 }

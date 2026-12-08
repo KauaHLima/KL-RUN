@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from 'next';
 import { Plus_Jakarta_Sans, Space_Grotesk } from 'next/font/google';
 import messages from '@/messages/pt-BR.json';
+import { AppSplash } from '@/components/brand/app-splash';
 import { QueryProvider } from '@/components/query-provider';
 import { PwaRegister } from '@/components/pwa-register';
+import { ThemeBootstrap } from '@/components/theme-toggle';
 import './globals.css';
 
 const headingFont = Space_Grotesk({
@@ -40,6 +42,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     >
       <body>
         <QueryProvider>
+          <ThemeBootstrap />
+          <AppSplash />
           {children}
           <PwaRegister />
         </QueryProvider>

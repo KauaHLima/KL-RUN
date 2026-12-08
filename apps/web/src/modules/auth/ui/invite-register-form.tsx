@@ -4,12 +4,22 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import messages from '@/messages/pt-BR.json';
 import { Button } from '@/components/ui/button';
-import { registerByInvitationAction } from '@/modules/auth/actions';
+import {
+  acceptInvitationForCurrentUserAction,
+  registerByInvitationAction,
+} from '@/modules/auth/actions';
+import { EmailAuthDivider, GoogleAuthButton } from '@/modules/auth/ui/google-auth-button';
 
-export function InviteRegisterForm({ token }: { token: string }) {
+export function InviteRegisterForm({
+  token,
+  authenticatedUser = null,
+}: {
+  token: string;
+  authenticatedUser?: { fullName: string; email: string | null } | null;
+}) {
   const router = useRouter();
-  const [fullName, setFullName] = React.useState('');
-  const [email, setEmail] = React.useState('');
+  const [fullName, setFullName] = React.useState(authenticatedUser?.fullName ?? '');
+  const [email, setEmail] = React.useState(authenticatedUser?.email ?? '');
   const [password, setPassword] = React.useState('');
   const [birthDate, setBirthDate] = React.useState('');
   const [termsAccepted, setTermsAccepted] = React.useState(false);
@@ -22,15 +32,23 @@ export function InviteRegisterForm({ token }: { token: string }) {
     setLoading(true);
     setError(null);
 
-    const result = await registerByInvitationAction({
-      token,
-      fullName,
-      email,
-      password,
-      birthDate,
-      termsAccepted,
-      healthDataAccepted,
-    });
+    const result = authenticatedUser
+      ? await acceptInvitationForCurrentUserAction({
+          token,
+          fullName,
+          birthDate,
+          termsAccepted,
+          healthDataAccepted,
+        })
+      : await registerByInvitationAction({
+          token,
+          fullName,
+          email,
+          password,
+          birthDate,
+          termsAccepted,
+          healthDataAccepted,
+        });
 
     setLoading(false);
     if (!result.ok) {
@@ -38,12 +56,28 @@ export function InviteRegisterForm({ token }: { token: string }) {
       return;
     }
 
-    router.push('/hoje');
+    router.push(result.data?.redirectTo ?? '/hoje');
     router.refresh();
   }
 
   return (
     <section className="rounded-[var(--radius-lg)] border border-border bg-surface p-6">
+      {!authenticatedUser ? (
+        <>
+          <GoogleAuthButton
+            next={`/convite/${token}`}
+            disabled={loading}
+            onError={(msg) => setError(msg)}
+          />
+          <EmailAuthDivider />
+        </>
+      ) : (
+        <div className="mb-4 rounded-[var(--radius-md)] border border-border bg-background px-3 py-2 text-xs text-muted-foreground">
+          Conectado como <strong className="text-foreground">{authenticatedUser.email ?? authenticatedUser.fullName}</strong>.
+          Complete os dados abaixo para aceitar o convite.
+        </div>
+      )}
+
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label htmlFor="inv-name" className="block text-sm font-medium">
@@ -60,34 +94,38 @@ export function InviteRegisterForm({ token }: { token: string }) {
           />
         </div>
 
-        <div>
-          <label htmlFor="inv-email" className="block text-sm font-medium">
-            {messages.auth.emailLabel}
-          </label>
-          <input
-            id="inv-email"
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm"
-          />
-        </div>
+        {!authenticatedUser ? (
+          <>
+            <div>
+              <label htmlFor="inv-email" className="block text-sm font-medium">
+                {messages.auth.emailLabel}
+              </label>
+              <input
+                id="inv-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm"
+              />
+            </div>
 
-        <div>
-          <label htmlFor="inv-password" className="block text-sm font-medium">
-            {messages.auth.passwordLabel}
-          </label>
-          <input
-            id="inv-password"
-            type="password"
-            required
-            minLength={8}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm"
-          />
-        </div>
+            <div>
+              <label htmlFor="inv-password" className="block text-sm font-medium">
+                {messages.auth.passwordLabel}
+              </label>
+              <input
+                id="inv-password"
+                type="password"
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm"
+              />
+            </div>
+          </>
+        ) : null}
 
         <div>
           <label htmlFor="inv-birth" className="block text-sm font-medium">

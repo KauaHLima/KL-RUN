@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { getServerSession } from '@/lib/auth/session';
 import { ForbiddenError, ValidationError } from '@/lib/errors';
 import { createLogger } from '@/lib/logger';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
@@ -90,68 +91,66 @@ export async function submitWorkoutFeedback(input: {
 }
 
 export async function listPendingCoachFeedbacks(): Promise<CoachPendingFeedbackItem[]> {
-  const supabase = await createSupabaseServerClient();
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData.user) return [];
-
-  const { data: m } = await supabase
-    .from('memberships')
-    .select('org_id')
-    .eq('user_id', authData.user.id)
-    .in('role', ['owner', 'coach'])
-    .eq('status', 'active')
-    .limit(1)
-    .maybeSingle();
-  if (!m) return [];
+  const [session, supabase] = await Promise.all([
+    getServerSession(),
+    createSupabaseServerClient(),
+  ]);
+  if (
+    !session ||
+    !session.membership ||
+    (session.membership.role !== 'owner' && session.membership.role !== 'coach')
+  ) {
+    return [];
+  }
 
   const { data: rows } = await supabase
     .from('workout_feedbacks')
     .select(
       'id, workout_id, athlete_id, feeling, rpe, note, photo_path, created_at, coach_read_at, profiles:athlete_id(full_name), workouts:workout_id(title), coach_replies(id, body, created_at)',
     )
-    .eq('org_id', m.org_id)
+    .eq('org_id', session.membership.orgId)
     .is('coach_read_at', null)
     .order('created_at', { ascending: false });
 
-  const items: CoachPendingFeedbackItem[] = [];
-  for (const row of rows ?? []) {
-    const profile = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
-    const workout = Array.isArray(row.workouts) ? row.workouts[0] : row.workouts;
-    let photoUrl: string | null = null;
-    if (row.photo_path) {
-      const { data: signed } = await supabase.storage
-        .from('feedback-photos')
-        .createSignedUrl(String(row.photo_path), SIGNED_READ_TTL_S);
-      photoUrl = signed?.signedUrl ?? null;
-    }
+  return Promise.all(
+    (rows ?? []).map(async (row): Promise<CoachPendingFeedbackItem> => {
+      const profile = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
+      const workout = Array.isArray(row.workouts) ? row.workouts[0] : row.workouts;
+      let photoUrl: string | null = null;
+      if (row.photo_path) {
+        const { data: signed } = await supabase.storage
+          .from('feedback-photos')
+          .createSignedUrl(String(row.photo_path), SIGNED_READ_TTL_S);
+        photoUrl = signed?.signedUrl ?? null;
+      }
 
-    items.push({
-      id: String(row.id),
-      workoutId: String(row.workout_id),
-      workoutTitle:
-        workout && typeof workout === 'object' && 'title' in workout
-          ? String(workout.title)
-          : 'Treino',
-      athleteId: String(row.athlete_id),
-      athleteName:
-        profile && typeof profile === 'object' && 'full_name' in profile
-          ? String(profile.full_name)
-          : 'Atleta',
-      feeling: Number(row.feeling),
-      rpe: row.rpe !== null ? Number(row.rpe) : null,
-      note: row.note ? String(row.note) : null,
-      photoUrl,
-      createdAt: String(row.created_at),
-      replies: Array.isArray(row.coach_replies)
-        ? row.coach_replies.map((r) => ({
-            id: String(r.id),
-            body: String(r.body),
-            createdAt: String(r.created_at),
-          }))
-        : [],
-    });
-  }
-  return items;
+      return {
+        id: String(row.id),
+        workoutId: String(row.workout_id),
+        workoutTitle:
+          workout && typeof workout === 'object' && 'title' in workout
+            ? String(workout.title)
+            : 'Treino',
+        athleteId: String(row.athlete_id),
+        athleteName:
+          profile && typeof profile === 'object' && 'full_name' in profile
+            ? String(profile.full_name)
+            : 'Atleta',
+        feeling: Number(row.feeling),
+        rpe: row.rpe !== null ? Number(row.rpe) : null,
+        note: row.note ? String(row.note) : null,
+        photoUrl,
+        createdAt: String(row.created_at),
+        replies: Array.isArray(row.coach_replies)
+          ? row.coach_replies.map((r) => ({
+              id: String(r.id),
+              body: String(r.body),
+              createdAt: String(r.created_at),
+            }))
+          : [],
+      };
+    }),
+  );
 }
 
 export async function replyToFeedback(input: { feedbackId: string; body: string }) {

@@ -1,46 +1,19 @@
 'use client';
 
-import * as React from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useKloopTheme } from '@/lib/theme';
 import messages from '@/messages/pt-BR.json';
 
-const STORAGE_KEY = 'cadencia-theme';
-const listeners = new Set<() => void>();
-
-function readIsDark(): boolean {
-  const saved = window.localStorage.getItem(STORAGE_KEY);
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  return saved ? saved === 'dark' : prefersDark;
-}
-
-function subscribe(callback: () => void): () => void {
-  listeners.add(callback);
-  return () => {
-    listeners.delete(callback);
-  };
-}
-
 export function ThemeToggle() {
-  const dark = React.useSyncExternalStore(subscribe, readIsDark, () => false);
-
-  React.useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark);
-  }, [dark]);
-
-  function toggle() {
-    const next = !dark;
-    window.localStorage.setItem(STORAGE_KEY, next ? 'dark' : 'light');
-    document.documentElement.classList.toggle('dark', next);
-    listeners.forEach((listener) => listener());
-  }
+  const { dark, toggleDark } = useKloopTheme();
 
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon"
-      onClick={toggle}
+      onClick={toggleDark}
       aria-label={messages.common.toggleTheme}
     >
       {dark ? (
@@ -50,4 +23,9 @@ export function ThemeToggle() {
       )}
     </Button>
   );
+}
+
+export function ThemeBootstrap() {
+  useKloopTheme();
+  return null;
 }

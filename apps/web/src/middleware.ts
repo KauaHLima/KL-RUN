@@ -2,23 +2,35 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import {
   canRoleAccessPath,
-  defaultHomeForRole,
   requiredRolesForPath,
   type OrgRole,
 } from '@/domain/auth/roles';
+import { resolveRoleHome } from '@/lib/auth/routing';
+
+const PUBLIC_ENTRY_PATHS = new Set(['/', '/login', '/cadastro']);
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const isPublicEntry = PUBLIC_ENTRY_PATHS.has(pathname);
+  const isOnboarding = pathname === '/onboarding' || pathname.startsWith('/onboarding/');
   const requiredRoles = requiredRolesForPath(pathname);
-  if (!requiredRoles) {
+
+  if (!requiredRoles && !isOnboarding && !isPublicEntry) {
     return NextResponse.next();
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!supabaseUrl || !supabaseAnonKey) {
+    if (isPublicEntry) return NextResponse.next();
     return NextResponse.redirect(new URL('/login', request.url));
   }
+
+  const refreshedCookies: Array<{
+    name: string;
+    value: string;
+    options?: Parameters<NextResponse['cookies']['set']>[2];
+  }> = [];
 
   let response = NextResponse.next({ request });
 
@@ -30,18 +42,34 @@ export async function middleware(request: NextRequest) {
       setAll(cookiesToSet) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
         response = NextResponse.next({ request });
-        cookiesToSet.forEach(({ name, value, options }) =>
-          response.cookies.set(name, value, options),
-        );
+        cookiesToSet.forEach((cookie) => {
+          refreshedCookies.push(cookie);
+          response.cookies.set(cookie.name, cookie.value, cookie.options);
+        });
       },
     },
   });
 
+  const redirectWithCookies = (target: URL) => {
+    const redirectResponse = NextResponse.redirect(target);
+    for (const cookie of refreshedCookies) {
+      redirectResponse.cookies.set(cookie.name, cookie.value, cookie.options);
+    }
+    return redirectResponse;
+  };
+
+  // Renova automaticamente a sessão do Supabase e atualiza os cookies na resposta
   const { data: userData } = await supabase.auth.getUser();
+
   if (!userData.user) {
+    if (isPublicEntry) {
+      return response;
+    }
     const loginUrl = new URL('/login', request.url);
-    loginUrl.searchParams.set('next', pathname);
-    return NextResponse.redirect(loginUrl);
+    if (!isOnboarding) {
+      loginUrl.searchParams.set('next', pathname);
+    }
+    return redirectWithCookies(loginUrl);
   }
 
   const { data: memberships } = await supabase
@@ -52,20 +80,31 @@ export async function middleware(request: NextRequest) {
 
   const roles = (memberships ?? []).map((row) => row.role as OrgRole);
 
-  // Usuário autenticado ainda sem assessoria (ex.: acabou de confirmar e-mail) pode acessar /assessoria para concluir o onboarding
+  // Usuário já autenticado em /, /login ou /cadastro vai direto para sua área (sem pedir login de novo)
+  if (isPublicEntry) {
+    const home = resolveRoleHome(roles[0] ?? null);
+    return redirectWithCookies(new URL(home, request.url));
+  }
+
+  // Usuário autenticado ainda sem assessoria (ex.: primeiro login com Google)
+  // pode acessar /onboarding sem loop infinito
   if (roles.length === 0) {
-    if (pathname === '/assessoria') {
+    if (isOnboarding) {
       return response;
     }
-    return NextResponse.redirect(new URL('/assessoria', request.url));
+    return redirectWithCookies(new URL('/onboarding', request.url));
+  }
+
+  // Usuário que já possui membership não precisa ficar em /onboarding
+  if (isOnboarding) {
+    return redirectWithCookies(new URL(resolveRoleHome(roles[0]), request.url));
   }
 
   const allowed = roles.some((role) => canRoleAccessPath(role, pathname));
 
   if (!allowed) {
-    const fallbackRole = roles[0];
-    const target = fallbackRole ? defaultHomeForRole(fallbackRole) : '/assessoria';
-    return NextResponse.redirect(new URL(target, request.url));
+    const fallbackRole = roles[0] ?? null;
+    return redirectWithCookies(new URL(resolveRoleHome(fallbackRole), request.url));
   }
 
   return response;
@@ -73,6 +112,10 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
+    '/',
+    '/login',
+    '/cadastro',
+    '/onboarding/:path*',
     '/hoje/:path*',
     '/semana/:path*',
     '/registrar/:path*',

@@ -1,7 +1,7 @@
 {
   "brand": {
-    "name": "Cadência",
-    "tagline": "Planilhas, acompanhamento e feedback de corrida para assessorias."
+    "name": "KLOOP",
+    "tagline": "Plataforma de gestão de treinos e planilhas para assessorias de corrida."
   },
   "common": {
     "loading": "Carregando informações...",
@@ -43,7 +43,7 @@
   },
   "pages": {
     "login": {
-      "title": "Entrar no Cadência",
+      "title": "Entrar no KLOOP",
       "emptyTitle": "Autenticação em construção",
       "emptyDescription": "O login via Supabase Auth e o fluxo de convite serão ativados no próximo bloco."
     },
@@ -123,7 +123,7 @@
     "passwordLabel": "Senha",
     "fullNameLabel": "Nome completo",
     "birthDateLabel": "Data de nascimento",
-    "birthDateHint": "Cadastro disponível apenas para maiores de 18 anos no MVP.",
+    "birthDateHint": "Cadastro disponível para maiores de 18 anos.",
     "passwordTab": "E-mail e senha",
     "magicLinkTab": "Link mágico",
     "signInButton": "Entrar",

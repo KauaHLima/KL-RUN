@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import messages from '@/messages/pt-BR.json';
+import { KloopLogo } from '@/components/brand/kloop-logo';
 import { AthleteNav } from '@/components/shell/athlete-nav';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { listMyNotifications } from '@/modules/notifications/service';
@@ -18,8 +18,8 @@ export default async function AthleteLayout({ children }: { children: React.Reac
       </a>
       <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-2xl items-center justify-between px-4">
-          <Link href="/hoje" className="font-display text-base font-bold tracking-tight">
-            {messages.brand.name}
+          <Link href="/hoje" prefetch={true} className="inline-flex items-center">
+            <KloopLogo size="sm" />
           </Link>
           <div className="flex items-center gap-1">
             <NotificationBell initialItems={notifications} />

@@ -1,11 +1,17 @@
 import type { PaceZone } from '../zones/calculator';
-import type { WorkoutLeafStep, WorkoutStructureV1 } from './schema';
+import {
+  resolveStepDurationType,
+  resolveStepTargetType,
+  resolveStepZone,
+  type WorkoutLeafStep,
+  type WorkoutStructureV1,
+} from './schema';
 
 export interface GarminWorkoutStep {
   readonly type: 'WorkoutStep';
   readonly stepOrder: number;
   readonly intensity: 'WARMUP' | 'ACTIVE' | 'RECOVERY' | 'COOLDOWN';
-  readonly durationType: 'DISTANCE' | 'TIME';
+  readonly durationType: 'DISTANCE' | 'TIME' | 'OPEN';
   readonly durationValue: number;
   readonly targetType: 'PACE' | 'OPEN';
   readonly targetValueLow?: number; // m/s (mais lento)
@@ -44,22 +50,42 @@ function translateLeaf(
   order: number,
   zoneMap: ReadonlyMap<number, PaceZone>,
 ): GarminWorkoutStep {
-  const zone = zoneMap.get(step.zone);
-  const hasDistance = step.distance_m !== undefined;
+  const durationType = resolveStepDurationType(step);
+  const targetType = resolveStepTargetType(step);
+  const zoneNum = resolveStepZone(step);
+  const zone = zoneNum != null ? zoneMap.get(zoneNum) : undefined;
+
+  let targetPaceLow: number | undefined;
+  let targetPaceHigh: number | undefined;
+  let garminTargetType: 'PACE' | 'OPEN' = 'OPEN';
+
+  if (targetType === 'pace' && step.target_pace_s_per_km != null) {
+    garminTargetType = 'PACE';
+    const pace = step.target_pace_s_per_km;
+    targetPaceLow = secPerKmToMetersPerSec(pace + 5);
+    targetPaceHigh = secPerKmToMetersPerSec(Math.max(120, pace - 5));
+  } else if (zone) {
+    garminTargetType = 'PACE';
+    // Menor velocidade (m/s) corresponde ao maior s/km; maior velocidade ao menor s/km
+    targetPaceLow = secPerKmToMetersPerSec(zone.max_s_km);
+    targetPaceHigh = secPerKmToMetersPerSec(zone.min_s_km);
+  }
 
   return {
     type: 'WorkoutStep',
     stepOrder: order,
     intensity: INTENSITY_MAP[step.kind],
-    durationType: hasDistance ? 'DISTANCE' : 'TIME',
-    durationValue: hasDistance ? (step.distance_m ?? 0) : (step.duration_s ?? 0),
-    targetType: zone ? 'PACE' : 'OPEN',
-    ...(zone
-      ? {
-          // Menor velocidade (m/s) corresponde ao maior s/km; maior velocidade ao menor s/km
-          targetValueLow: secPerKmToMetersPerSec(zone.max_s_km),
-          targetValueHigh: secPerKmToMetersPerSec(zone.min_s_km),
-        }
+    durationType:
+      durationType === 'distance' ? 'DISTANCE' : durationType === 'time' ? 'TIME' : 'OPEN',
+    durationValue:
+      durationType === 'distance'
+        ? (step.distance_m ?? 0)
+        : durationType === 'time'
+          ? (step.duration_s ?? 0)
+          : 0,
+    targetType: garminTargetType,
+    ...(targetPaceLow !== undefined && targetPaceHigh !== undefined
+      ? { targetValueLow: targetPaceLow, targetValueHigh: targetPaceHigh }
       : {}),
     ...(step.label ? { description: step.label } : {}),
   };

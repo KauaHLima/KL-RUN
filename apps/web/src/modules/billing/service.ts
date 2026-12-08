@@ -8,6 +8,7 @@ import {
 } from '@/domain/billing/subscription';
 import type { BillingInvoice } from '@/integrations/billing/port';
 import { getBillingProvider } from '@/integrations/billing/simulated-provider';
+import { getServerSession } from '@/lib/auth/session';
 import { getEnv } from '@/lib/env';
 import { ForbiddenError, ValidationError } from '@/lib/errors';
 import { createLogger } from '@/lib/logger';
@@ -27,36 +28,22 @@ export interface OrgBillingOverview {
 }
 
 async function getOwnerOrgContext() {
-  const supabase = await createSupabaseServerClient();
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData.user || !authData.user.email) throw new ForbiddenError();
+  const [session, supabase] = await Promise.all([
+    getServerSession(),
+    createSupabaseServerClient(),
+  ]);
+  if (!session || !session.user.email) throw new ForbiddenError();
+  if (!session.membership || session.membership.role !== 'owner') {
+    throw new ForbiddenError('Apenas o dono da assessoria acessa a cobrança.');
+  }
 
-  const { data: membership } = await supabase
-    .from('memberships')
-    .select('org_id')
-    .eq('user_id', authData.user.id)
-    .eq('role', 'owner')
-    .eq('status', 'active')
-    .limit(1)
-    .maybeSingle();
-
-  if (!membership) throw new ForbiddenError('Apenas o dono da assessoria acessa a cobrança.');
-  const orgId = String(membership.org_id);
-
-  const { data: org } = await supabase
-    .from('organizations')
-    .select('id, name, plan, billing_status')
-    .eq('id', orgId)
-    .single();
-
-  if (!org) throw new ForbiddenError();
   return {
     supabase,
-    ownerEmail: authData.user.email,
-    orgId,
-    orgName: String(org.name),
-    plan: String(org.plan),
-    billingStatus: org.billing_status as OrgBillingStatus,
+    ownerEmail: session.user.email,
+    orgId: session.membership.orgId,
+    orgName: session.membership.orgName,
+    plan: session.membership.plan,
+    billingStatus: session.membership.billingStatus as OrgBillingStatus,
   };
 }
 

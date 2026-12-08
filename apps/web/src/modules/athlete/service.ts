@@ -13,6 +13,7 @@ import {
   type WorkoutStatus,
 } from '@/domain/workouts/state-machine';
 import type { PaceZone } from '@/domain/zones/calculator';
+import { getServerSession } from '@/lib/auth/session';
 import { ForbiddenError, ValidationError } from '@/lib/errors';
 import { createLogger } from '@/lib/logger';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
@@ -43,32 +44,19 @@ export interface AthleteGoalView {
 }
 
 async function getAthleteContext() {
-  const supabase = await createSupabaseServerClient();
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData.user) throw new ForbiddenError();
-
-  const [{ data: profile }, { data: membership }] = await Promise.all([
-    supabase
-      .from('profiles')
-      .select('full_name, timezone, privacy_radius_m')
-      .eq('id', authData.user.id)
-      .maybeSingle(),
-    supabase
-      .from('memberships')
-      .select('org_id')
-      .eq('user_id', authData.user.id)
-      .eq('status', 'active')
-      .limit(1)
-      .maybeSingle(),
+  const [session, supabase] = await Promise.all([
+    getServerSession(),
+    createSupabaseServerClient(),
   ]);
+  if (!session) throw new ForbiddenError();
 
   return {
     supabase,
-    userId: authData.user.id,
-    orgId: membership?.org_id ? String(membership.org_id) : null,
-    fullName: String(profile?.full_name ?? 'Atleta'),
-    timezone: String(profile?.timezone ?? 'America/Sao_Paulo'),
-    privacyRadiusM: Number(profile?.privacy_radius_m ?? PRIVACY_RADIUS_LIMITS.defaultM),
+    userId: session.user.id,
+    orgId: session.membership?.orgId ?? null,
+    fullName: session.profile.fullName,
+    timezone: session.profile.timezone,
+    privacyRadiusM: session.profile.privacyRadiusM,
   };
 }
 
@@ -77,12 +65,13 @@ export async function getAthleteTodayData(): Promise<{
   timezone: string;
   workout: AthleteWorkoutView | null;
   nextGoal: AthleteGoalView | null;
+  anamnesisPending: boolean;
 }> {
   const ctx = await getAthleteContext();
   const now = new Date();
   const todayIso = getLocalDateInTimezone(now, ctx.timezone);
 
-  const [{ data: wo }, { data: goals }] = await Promise.all([
+  const [{ data: wo }, { data: goals }, { data: anamnesisRow }] = await Promise.all([
     ctx.supabase
       .from('workouts')
       .select('*')
@@ -97,6 +86,12 @@ export async function getAthleteTodayData(): Promise<{
       .gte('race_date', todayIso)
       .order('race_date', { ascending: true })
       .limit(1),
+    ctx.supabase
+      .from('anamneses')
+      .select('id')
+      .eq('athlete_id', ctx.userId)
+      .limit(1)
+      .maybeSingle(),
   ]);
 
   let zones: PaceZone[] = [];
@@ -142,7 +137,13 @@ export async function getAthleteTodayData(): Promise<{
       }
     : null;
 
-  return { todayIso, timezone: ctx.timezone, workout, nextGoal };
+  return {
+    todayIso,
+    timezone: ctx.timezone,
+    workout,
+    nextGoal,
+    anamnesisPending: !anamnesisRow,
+  };
 }
 
 export async function getAthleteScheduleData(): Promise<{

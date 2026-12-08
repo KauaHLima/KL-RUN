@@ -1,6 +1,12 @@
 import { formatPaceSecPerKm } from '../shared/units';
 import type { PaceZone } from '../zones/calculator';
-import type { WorkoutLeafStep, WorkoutStructureV1 } from './schema';
+import {
+  resolveStepDurationType,
+  resolveStepTargetType,
+  resolveStepZone,
+  type WorkoutLeafStep,
+  type WorkoutStructureV1,
+} from './schema';
 
 const KIND_LABELS: Record<WorkoutLeafStep['kind'], string> = {
   warmup: 'Aquecimento',
@@ -31,11 +37,25 @@ function formatZoneRange(zoneNumber: number, zoneMap: ReadonlyMap<number, PaceZo
 
 function formatLeaf(step: WorkoutLeafStep, zoneMap: ReadonlyMap<number, PaceZone>): string {
   const label = step.label ?? KIND_LABELS[step.kind];
+  const durationType = resolveStepDurationType(step);
   const parts: string[] = [];
-  if (step.distance_m !== undefined) parts.push(formatDistancePtBr(step.distance_m));
-  if (step.duration_s !== undefined) parts.push(formatDurationMmSs(step.duration_s));
-  const target = parts.join(' / ');
-  return `${label}: ${target} em ${formatZoneRange(step.zone, zoneMap)}`;
+  if (durationType === 'open') {
+    parts.push('Livre (Lap)');
+  } else {
+    if (step.distance_m != null) parts.push(formatDistancePtBr(step.distance_m));
+    if (step.duration_s != null) parts.push(formatDurationMmSs(step.duration_s));
+  }
+  const measure = parts.join(' / ');
+  const targetType = resolveStepTargetType(step);
+
+  if (targetType === 'pace' && step.target_pace_s_per_km != null) {
+    return `${label}: ${measure} a ${formatPaceSecPerKm(step.target_pace_s_per_km)}`;
+  }
+  const zoneNum = resolveStepZone(step);
+  if (targetType === 'zone' && zoneNum != null) {
+    return `${label}: ${measure} em ${formatZoneRange(zoneNum, zoneMap)}`;
+  }
+  return `${label}: ${measure}`;
 }
 
 export function formatWorkoutPreview(

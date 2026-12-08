@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { Check, Copy, Plus, SlidersHorizontal, X } from 'lucide-react';
 import messages from '@/messages/pt-BR.json';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/state-panel';
@@ -21,7 +22,18 @@ function formatPtBrDate(iso: string | null): string {
   if (!iso) return 'Sem atividade';
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return iso;
-  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(dt);
+  return new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(dt);
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'AT';
+  if (parts.length === 1) return (parts[0] ?? 'AT').slice(0, 2).toUpperCase();
+  return `${parts[0]?.[0] ?? ''}${parts[parts.length - 1]?.[0] ?? ''}`.toUpperCase();
 }
 
 export function AthletesDashboard({
@@ -34,11 +46,15 @@ export function AthletesDashboard({
   const [query, setQuery] = React.useState('');
   const [filter, setFilter] = React.useState<FilterMode>('all');
   const [inactiveDays, setInactiveDays] = React.useState(7);
+  const [showDaysPopover, setShowDaysPopover] = React.useState(false);
   const [mountNowMs] = React.useState(() => Date.now());
+
+  const [inviteOpen, setInviteOpen] = React.useState(false);
   const [inviteEmail, setInviteEmail] = React.useState('');
   const [inviteUrl, setInviteUrl] = React.useState<string | null>(null);
   const [inviteError, setInviteError] = React.useState<string | null>(null);
   const [inviting, setInviting] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
 
   const overallAdherence = React.useMemo(() => {
     if (athletes.length === 0) return 0;
@@ -49,6 +65,11 @@ export function AthletesDashboard({
   const totalPendingFeedbacks = React.useMemo(
     () => athletes.reduce((acc, a) => acc + a.pendingFeedbacksCount, 0),
     [athletes],
+  );
+
+  const inactiveCount = React.useMemo(
+    () => athletes.filter((a) => daysSinceIso(a.lastActivityAt, mountNowMs) >= inactiveDays).length,
+    [athletes, inactiveDays, mountNowMs],
   );
 
   const filtered = React.useMemo(() => {
@@ -70,6 +91,7 @@ export function AthletesDashboard({
     setInviting(true);
     setInviteError(null);
     setInviteUrl(null);
+    setCopied(false);
     const res = await createInvitationAction({ orgId, email: inviteEmail, role: 'athlete' });
     setInviting(false);
     if (!res.ok) {
@@ -80,65 +102,110 @@ export function AthletesDashboard({
     setInviteEmail('');
   }
 
+  async function handleCopyLink() {
+    if (!inviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  const whatsappHref = inviteUrl
+    ? `https://wa.me/?text=${encodeURIComponent(`Olá! Segue seu link de convite para acessar suas planilhas no KLOOP: ${inviteUrl}`)}`
+    : null;
+
   return (
     <div className="space-y-6">
-      {orgId ? (
-        <section className="rounded-[var(--radius-lg)] border border-border bg-surface p-4">
-          <h2 className="text-sm font-semibold">{messages.org.inviteAthleteTitle}</h2>
-          <form onSubmit={handleInvite} className="mt-3 flex flex-col gap-2 sm:flex-row">
-            <label htmlFor="dash-invite-email" className="sr-only">
-              {messages.org.inviteEmailLabel}
-            </label>
-            <input
-              id="dash-invite-email"
-              type="email"
-              required
-              placeholder={messages.org.inviteEmailLabel}
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              className="h-10 flex-1 rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm"
-            />
-            <Button type="submit" disabled={inviting} size="md">
-              {inviting ? messages.auth.submitting : messages.org.inviteButton}
-            </Button>
-          </form>
-          {inviteError ? (
-            <p role="alert" className="mt-2 text-xs text-destructive">{inviteError}</p>
-          ) : null}
-          {inviteUrl ? (
-            <p className="mt-2 break-all rounded bg-background p-2 font-mono text-xs">{inviteUrl}</p>
-          ) : null}
-        </section>
-      ) : null}
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {messages.pages.coachAthletes.title}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {athletes.length} atleta(s) vinculado(s) à assessoria
+          </p>
+        </div>
+        {orgId ? (
+          <Button
+            type="button"
+            onClick={() => {
+              setInviteOpen(true);
+              setInviteError(null);
+              setInviteUrl(null);
+              setCopied(false);
+            }}
+            className="gap-1.5"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>Convidar atleta</span>
+          </Button>
+        ) : null}
+      </header>
 
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-4">
           <p className="text-xs text-muted-foreground">Adesão geral da equipe</p>
-          <p className="mt-1 font-display text-xl font-bold tabular-nums">{overallAdherence}%</p>
+          <p className="mt-1 font-display text-2xl font-bold tabular-nums">{overallAdherence}%</p>
         </div>
         <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-4">
           <p className="text-xs text-muted-foreground">Feedbacks pendentes</p>
-          <p className="mt-1 font-display text-xl font-bold tabular-nums">{totalPendingFeedbacks}</p>
+          <p className="mt-1 font-display text-2xl font-bold tabular-nums">
+            {totalPendingFeedbacks}
+          </p>
         </div>
-        <div className="col-span-2 rounded-[var(--radius-lg)] border border-border bg-surface p-4 sm:col-span-1">
-          <label htmlFor="inactive-days-n" className="block text-xs text-muted-foreground">
-            Alerta sem atividade (dias)
-          </label>
-          <input
-            id="inactive-days-n"
-            type="number"
-            min={1}
-            max={90}
-            value={inactiveDays}
-            onChange={(e) => setInactiveDays(Math.max(1, Number(e.target.value)))}
-            className="mt-1 h-8 w-24 rounded border border-border bg-background px-2 text-sm tabular-nums"
-          />
+        <div className="relative rounded-[var(--radius-lg)] border border-border bg-surface p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              Sem atividade (≥ {inactiveDays} dias)
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowDaysPopover((prev) => !prev)}
+              aria-label="Configurar dias de alerta de inatividade"
+              aria-expanded={showDaysPopover}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground hover:bg-surface-muted hover:text-foreground"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+          <p className="mt-1 font-display text-2xl font-bold tabular-nums">{inactiveCount}</p>
+
+          {showDaysPopover ? (
+            <div className="absolute top-12 right-4 z-20 w-52 rounded-[var(--radius-md)] border border-border bg-surface p-3 shadow-md">
+              <label htmlFor="inactive-days-n" className="block text-xs font-medium">
+                Alerta sem atividade (dias)
+              </label>
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  id="inactive-days-n"
+                  type="number"
+                  min={1}
+                  max={90}
+                  value={inactiveDays}
+                  onChange={(e) => setInactiveDays(Math.max(1, Number(e.target.value)))}
+                  className="h-8 w-20 rounded-[var(--radius-sm)] border border-border bg-background px-2 text-sm tabular-nums"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowDaysPopover(false)}
+                >
+                  Ok
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </div>
       </section>
 
       <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex-1">
-          <label htmlFor="athlete-search" className="sr-only">Buscar atleta</label>
+          <label htmlFor="athlete-search" className="sr-only">
+            Buscar atleta
+          </label>
           <input
             id="athlete-search"
             type="search"
@@ -154,7 +221,7 @@ export function AthletesDashboard({
               ['all', 'Todos'],
               ['pending_feedback', 'Feedback pendente'],
               ['low_adherence', 'Adesão < 70%'],
-              ['inactive_days', `Sem atividade >= ${inactiveDays}d`],
+              ['inactive_days', `Inativos ≥ ${inactiveDays}d`],
             ] as const
           ).map(([id, label]) => (
             <Button
@@ -181,21 +248,45 @@ export function AthletesDashboard({
             <thead className="border-b border-border bg-surface-muted/60 text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="px-4 py-3">Atleta</th>
+                <th className="px-4 py-3">Plano atual</th>
                 <th className="px-4 py-3">Adesão semanal</th>
-                <th className="px-4 py-3">Feedbacks pendentes</th>
+                <th className="px-4 py-3">Feedbacks</th>
                 <th className="px-4 py-3">Última atividade</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {filtered.map((a) => (
                 <tr key={a.athleteId} className="hover:bg-surface-muted/40">
-                  <td className="px-4 py-3 font-medium">
-                    <Link href={`/atletas/${a.athleteId}`} className="text-primary underline-offset-2 hover:underline">
-                      {a.fullName}
+                  <td className="px-4 py-3">
+                    <Link
+                      href={`/atletas/${a.athleteId}`}
+                      prefetch={true}
+                      className="flex items-center gap-2.5 font-medium text-foreground hover:text-primary"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-muted text-xs font-bold text-foreground"
+                      >
+                        {getInitials(a.fullName)}
+                      </span>
+                      <span className="underline-offset-2 hover:underline">{a.fullName}</span>
                     </Link>
                   </td>
-                  <td className="px-4 py-3 tabular-nums">
-                    {a.adherencePercent}% ({a.completedWeekCount}/{a.plannedWeekCount})
+                  <td className="px-4 py-3 text-muted-foreground">
+                    {a.currentPlanName ?? 'Sem planilha ativa'}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="h-1.5 w-20 overflow-hidden rounded-full bg-surface-muted">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all"
+                          style={{ width: `${Math.min(100, Math.max(0, a.adherencePercent))}%` }}
+                        />
+                      </div>
+                      <span className="tabular-nums text-xs font-medium">
+                        {a.adherencePercent}% ({a.completedWeekCount}/{a.plannedWeekCount})
+                      </span>
+                    </div>
                   </td>
                   <td className="px-4 py-3 tabular-nums">
                     {a.pendingFeedbacksCount > 0 ? (
@@ -203,7 +294,7 @@ export function AthletesDashboard({
                         {a.pendingFeedbacksCount} pendente(s)
                       </span>
                     ) : (
-                      <span className="text-muted-foreground">0</span>
+                      <span className="text-xs text-muted-foreground">Em dia</span>
                     )}
                   </td>
                   <td className="px-4 py-3 tabular-nums text-muted-foreground">
@@ -215,6 +306,99 @@ export function AthletesDashboard({
           </table>
         </div>
       )}
+
+      {inviteOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="invite-athlete-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInviteOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-[var(--radius-lg)] border border-border bg-surface p-6 shadow-xl">
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="invite-athlete-modal-title" className="text-lg font-bold">
+                {messages.org.inviteAthleteTitle}
+              </h2>
+              <button
+                type="button"
+                aria-label="Fechar modal"
+                onClick={() => setInviteOpen(false)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground hover:bg-surface-muted hover:text-foreground"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Gere um link exclusivo (expira em 7 dias) e envie diretamente para o atleta.
+            </p>
+
+            <form onSubmit={handleInvite} className="mt-4 space-y-3">
+              <div>
+                <label htmlFor="modal-invite-email" className="block text-xs font-medium">
+                  {messages.org.inviteEmailLabel}
+                </label>
+                <input
+                  id="modal-invite-email"
+                  type="email"
+                  required
+                  placeholder="atleta@exemplo.com"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm"
+                />
+              </div>
+
+              {inviteError ? (
+                <p role="alert" className="text-xs text-destructive">
+                  {inviteError}
+                </p>
+              ) : null}
+
+              <Button type="submit" disabled={inviting} className="w-full">
+                {inviting ? messages.auth.submitting : messages.org.inviteButton}
+              </Button>
+            </form>
+
+            {inviteUrl ? (
+              <div className="mt-4 space-y-3 rounded-[var(--radius-md)] border border-border bg-background p-3">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {messages.org.inviteReady}
+                </p>
+                <p className="break-all font-mono text-xs">{inviteUrl}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleCopyLink}
+                    className="gap-1.5"
+                  >
+                    {copied ? (
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>{copied ? 'Link copiado!' : 'Copiar link'}</span>
+                  </Button>
+                  {whatsappHref ? (
+                    <a
+                      href={whatsappHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-8 items-center justify-center rounded-[var(--radius-md)] bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+                    >
+                      Enviar no WhatsApp
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

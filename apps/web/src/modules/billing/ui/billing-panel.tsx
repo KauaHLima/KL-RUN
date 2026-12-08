@@ -14,6 +14,37 @@ import { EmptyState } from '@/components/ui/state-panel';
 import { subscribeOrganizationAction } from '@/modules/billing/actions';
 import type { OrgBillingOverview } from '@/modules/billing/service';
 
+function translateBillingStatus(status: OrgBillingOverview['billingStatus']): string {
+  switch (status) {
+    case 'trial':
+      return 'Período de teste';
+    case 'active':
+      return 'Ativa';
+    case 'past_due':
+      return 'Pagamento em atraso';
+    case 'read_only':
+      return 'Somente leitura';
+    default:
+      return status;
+  }
+}
+
+function translateInvoiceStatus(status: string): string {
+  const normalized = status.toUpperCase();
+  if (normalized === 'PENDING') return 'Pendente';
+  if (normalized === 'RECEIVED' || normalized === 'CONFIRMED' || normalized === 'PAID') return 'Paga';
+  if (normalized === 'OVERDUE') return 'Vencida';
+  if (normalized === 'CANCELED' || normalized === 'REFUNDED') return 'Cancelada';
+  return status;
+}
+
+function formatIsoDatePtBr(iso: string): string {
+  const parts = iso.slice(0, 10).split('-');
+  if (parts.length !== 3) return iso;
+  const [y, m, d] = parts;
+  return `${d}/${m}/${y}`;
+}
+
 export function BillingPanel({ overview }: { overview: OrgBillingOverview }) {
   const [plan, setPlan] = React.useState<BillingPlanId>(
     overview.plan === 'pro' ? 'pro' : 'starter',
@@ -73,7 +104,7 @@ export function BillingPanel({ overview }: { overview: OrgBillingOverview }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">Assinatura da assessoria</h2>
           <span className="rounded-full border border-border px-2.5 py-0.5 text-xs">
-            Status: <strong>{overview.billingStatus}</strong> • Modo: {overview.providerMode}
+            Status: <strong>{translateBillingStatus(overview.billingStatus)}</strong>
           </span>
         </div>
 
@@ -162,10 +193,12 @@ export function BillingPanel({ overview }: { overview: OrgBillingOverview }) {
             {overview.invoices.map((inv) => (
               <li key={inv.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 tabular-nums">
                 <span>
-                  Vencimento {inv.dueDate} • <strong>{formatCentsPtBr(inv.valueCents)}</strong>
+                  Vencimento {formatIsoDatePtBr(inv.dueDate)} • <strong>{formatCentsPtBr(inv.valueCents)}</strong>
                 </span>
                 <span className="flex items-center gap-3 text-xs">
-                  <span className="rounded-full border border-border px-2 py-0.5">{inv.status}</span>
+                  <span className="rounded-full border border-border px-2 py-0.5">
+                    {translateInvoiceStatus(inv.status)}
+                  </span>
                   {inv.invoiceUrl ? (
                     <a href={inv.invoiceUrl} target="_blank" rel="noreferrer" className="text-primary underline">
                       Pagar

@@ -5,6 +5,7 @@ import {
   type WorkoutStatus,
 } from '@/domain/workouts/state-machine';
 import { manualZoneCalculator, type PaceZone } from '@/domain/zones/calculator';
+import { getServerSession } from '@/lib/auth/session';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/errors';
 import { createLogger } from '@/lib/logger';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
@@ -12,6 +13,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server';
 export interface DashboardAthleteRow {
   athleteId: string;
   fullName: string;
+  currentPlanName: string | null;
   adherencePercent: number;
   plannedWeekCount: number;
   completedWeekCount: number;
@@ -37,25 +39,22 @@ export interface AthleteProfileDetail {
 }
 
 async function getCoachContext() {
-  const supabase = await createSupabaseServerClient();
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData.user) throw new ForbiddenError();
-
-  const { data: membership } = await supabase
-    .from('memberships')
-    .select('org_id, role')
-    .eq('user_id', authData.user.id)
-    .in('role', ['owner', 'coach'])
-    .eq('status', 'active')
-    .limit(1)
-    .maybeSingle();
-
-  if (!membership) throw new ForbiddenError();
+  const [session, supabase] = await Promise.all([
+    getServerSession(),
+    createSupabaseServerClient(),
+  ]);
+  if (
+    !session ||
+    !session.membership ||
+    (session.membership.role !== 'owner' && session.membership.role !== 'coach')
+  ) {
+    throw new ForbiddenError();
+  }
   return {
     supabase,
-    userId: authData.user.id,
-    orgId: String(membership.org_id),
-    role: membership.role as 'owner' | 'coach',
+    userId: session.user.id,
+    orgId: session.membership.orgId,
+    role: session.membership.role,
   };
 }
 
@@ -93,25 +92,34 @@ export async function listCoachDashboardAthletes(): Promise<{
   const now = new Date();
   const weekAgoIso = new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
 
-  const [{ data: workouts }, { data: feedbacks }, { data: activities }] = await Promise.all([
-    supabase
-      .from('workouts')
-      .select('athlete_id, scheduled_on, status')
-      .eq('org_id', orgId)
-      .in('athlete_id', athleteIds)
-      .gte('scheduled_on', weekAgoIso),
-    supabase
-      .from('workout_feedbacks')
-      .select('id, athlete_id, coach_replies(id)')
-      .eq('org_id', orgId)
-      .in('athlete_id', athleteIds),
-    supabase
-      .from('activities')
-      .select('athlete_id, started_at')
-      .eq('org_id', orgId)
-      .in('athlete_id', athleteIds)
-      .order('started_at', { ascending: false }),
-  ]);
+  const [{ data: workouts }, { data: feedbacks }, { data: activities }, { data: plans }] =
+    await Promise.all([
+      supabase
+        .from('workouts')
+        .select('athlete_id, scheduled_on, status')
+        .eq('org_id', orgId)
+        .in('athlete_id', athleteIds)
+        .gte('scheduled_on', weekAgoIso),
+      supabase
+        .from('workout_feedbacks')
+        .select('id, athlete_id, coach_replies(id)')
+        .eq('org_id', orgId)
+        .in('athlete_id', athleteIds),
+      supabase
+        .from('activities')
+        .select('athlete_id, started_at')
+        .eq('org_id', orgId)
+        .in('athlete_id', athleteIds)
+        .order('started_at', { ascending: false }),
+      supabase
+        .from('training_plans')
+        .select('athlete_id, name, status, starts_on')
+        .eq('org_id', orgId)
+        .in('athlete_id', athleteIds)
+        .eq('is_template', false)
+        .neq('status', 'archived')
+        .order('starts_on', { ascending: false }),
+    ]);
 
   const rows: DashboardAthleteRow[] = (links ?? []).map((link) => {
     const athleteId = String(link.athlete_id);
@@ -145,9 +153,11 @@ export async function listCoachDashboardAthletes(): Promise<{
     }).length;
 
     const lastAct = (activities ?? []).find((a) => a.athlete_id === athleteId);
+    const activePlan = (plans ?? []).find((p) => p.athlete_id === athleteId);
     return {
       athleteId,
       fullName,
+      currentPlanName: activePlan?.name ? String(activePlan.name) : null,
       adherencePercent: adherence.ratePercent,
       plannedWeekCount: adherence.planned,
       completedWeekCount: adherence.completed,

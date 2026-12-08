@@ -1,6 +1,7 @@
 import type { WorkoutStatus } from '@/domain/workouts/state-machine';
 import type { WorkoutStructureV1 } from '@/domain/workouts/schema';
 import type { VersionedPaceZoneSet } from '@/domain/zones/resolve';
+import { getServerSession } from '@/lib/auth/session';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 export type WorkoutType =
@@ -78,21 +79,18 @@ export async function createSupabasePlansRepository(): Promise<PlansRepository> 
 
   return {
     async getActor() {
-      const { data: authData } = await supabase.auth.getUser();
-      if (!authData.user) return null;
-      const { data: m } = await supabase
-        .from('memberships')
-        .select('org_id, role')
-        .eq('user_id', authData.user.id)
-        .in('role', ['owner', 'coach'])
-        .eq('status', 'active')
-        .limit(1)
-        .maybeSingle();
-      if (!m) return null;
+      const session = await getServerSession();
+      if (
+        !session ||
+        !session.membership ||
+        (session.membership.role !== 'owner' && session.membership.role !== 'coach')
+      ) {
+        return null;
+      }
       return {
-        userId: authData.user.id,
-        orgId: String(m.org_id),
-        role: m.role as 'owner' | 'coach',
+        userId: session.user.id,
+        orgId: session.membership.orgId,
+        role: session.membership.role,
       };
     },
 

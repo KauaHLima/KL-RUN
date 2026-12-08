@@ -6,6 +6,7 @@ import {
 } from '@/domain/notifications/quiet-hours';
 import { createExpoPushProvider, isExpoPushToken } from '@/integrations/push/expo-push-provider';
 import { createWebPushProvider } from '@/integrations/push/web-push-provider';
+import { getServerSession } from '@/lib/auth/session';
 import { ForbiddenError, ValidationError } from '@/lib/errors';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
@@ -20,14 +21,16 @@ export interface NotificationItem {
 }
 
 export async function listMyNotifications(): Promise<NotificationItem[]> {
-  const supabase = await createSupabaseServerClient();
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData.user) return [];
+  const [session, supabase] = await Promise.all([
+    getServerSession(),
+    createSupabaseServerClient(),
+  ]);
+  if (!session) return [];
 
   const { data } = await supabase
     .from('notifications')
     .select('id, kind, title, body, href, read_at, created_at')
-    .eq('user_id', authData.user.id)
+    .eq('user_id', session.user.id)
     .order('created_at', { ascending: false })
     .limit(30);
 

@@ -1,7 +1,7 @@
 {
-  "name": "Cadência — Assessoria de Corrida",
-  "short_name": "Cadência",
-  "description": "Planilhas, acompanhamento e feedback de corrida para assessorias.",
+  "name": "KLOOP — Plataforma para Assessorias",
+  "short_name": "KLOOP",
+  "description": "Plataforma de gestão de treinos e planilhas para assessorias de corrida.",
   "lang": "pt-BR",
   "start_url": "/hoje",
   "display": "standalone",
