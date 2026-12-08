@@ -33,13 +33,37 @@ begin
   on conflict (id) do nothing;
 
   -- Usuários fictícios no auth.users (todos adultos nascidos entre 1985 e 1998)
-  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
+  insert into auth.users (
+    id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
+    raw_app_meta_data, raw_user_meta_data, is_sso_user,
+    confirmation_token, email_change, email_change_token_new, recovery_token,
+    created_at, updated_at
+  )
   values
-    (v_owner_a, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'owner@ritmo.test', v_pw, now(), now(), now()),
-    (v_coach_1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'coach1@ritmo.test', v_pw, now(), now(), now()),
-    (v_coach_2, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'coach2@ritmo.test', v_pw, now(), now(), now()),
-    (v_outsider, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'coach@horizonte.test', v_pw, now(), now(), now())
-  on conflict (id) do nothing;
+    (v_owner_a, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'owner@ritmo.test', v_pw, now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, false, '', '', '', '', now(), now()),
+    (v_coach_1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'coach1@ritmo.test', v_pw, now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, false, '', '', '', '', now(), now()),
+    (v_coach_2, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'coach2@ritmo.test', v_pw, now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, false, '', '', '', '', now(), now()),
+    (v_outsider, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'coach@horizonte.test', v_pw, now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, false, '', '', '', '', now(), now())
+  on conflict (id) do update set
+    encrypted_password = excluded.encrypted_password,
+    email_confirmed_at = coalesce(auth.users.email_confirmed_at, now()),
+    raw_app_meta_data = excluded.raw_app_meta_data,
+    raw_user_meta_data = excluded.raw_user_meta_data,
+    is_sso_user = false,
+    confirmation_token = '',
+    email_change = '',
+    email_change_token_new = '',
+    recovery_token = '',
+    updated_at = now();
+
+  insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  select
+    u.id, u.id, u.id::text,
+    jsonb_build_object('sub', u.id::text, 'email', u.email, 'email_verified', true),
+    'email', now(), now(), now()
+  from auth.users u
+  where u.id in (v_owner_a, v_coach_1, v_coach_2, v_outsider)
+  on conflict (provider_id, provider) do nothing;
 
   insert into public.profiles (id, full_name, birth_date, timezone) values
     (v_owner_a, 'Carla Fictícia (Owner)', '1986-04-12', 'America/Sao_Paulo'),
@@ -57,15 +81,40 @@ begin
 
   -- 8 atletas adultos (1..4 com coach_1, 5..8 com coach_2)
   for v_i in 1..8 loop
-    insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at)
+    insert into auth.users (
+      id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
+      raw_app_meta_data, raw_user_meta_data, is_sso_user,
+      confirmation_token, email_change, email_change_token_new, recovery_token,
+      created_at, updated_at
+    )
     values (
       v_athletes[v_i],
       '00000000-0000-0000-0000-000000000000',
       'authenticated',
       'authenticated',
       format('atleta%s@ritmo.test', v_i),
-      v_pw, now(), now(), now()
-    ) on conflict (id) do nothing;
+      v_pw, now(),
+      '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, false,
+      '', '', '', '',
+      now(), now()
+    ) on conflict (id) do update set
+      encrypted_password = excluded.encrypted_password,
+      email_confirmed_at = coalesce(auth.users.email_confirmed_at, now()),
+      raw_app_meta_data = excluded.raw_app_meta_data,
+      raw_user_meta_data = excluded.raw_user_meta_data,
+      is_sso_user = false,
+      confirmation_token = '',
+      email_change = '',
+      email_change_token_new = '',
+      recovery_token = '',
+      updated_at = now();
+
+    insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+    values (
+      v_athletes[v_i], v_athletes[v_i], v_athletes[v_i]::text,
+      jsonb_build_object('sub', v_athletes[v_i]::text, 'email', format('atleta%s@ritmo.test', v_i), 'email_verified', true),
+      'email', now(), now(), now()
+    ) on conflict (provider_id, provider) do nothing;
 
     insert into public.profiles (id, full_name, birth_date, timezone)
     values (

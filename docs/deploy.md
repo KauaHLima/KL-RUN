@@ -39,9 +39,9 @@ Comandos para aplicar em produção (rodar manualmente após revisão):
 ```powershell
 npx supabase login
 npx supabase link --project-ref <PROD_PROJECT_REF>
-npx supabase db push --dry-run
+npx supabase db push --remote --dry-run
 # Conferir o diff acima; só então aplicar:
-npx supabase db push
+npx supabase db push --remote
 ```
 Após aplicar, rodar o **Security Advisor** no Dashboard do Supabase e confirmar **0 tabelas sem RLS**.
 

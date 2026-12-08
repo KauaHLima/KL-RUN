@@ -19,6 +19,12 @@ export default function HomePage() {
         </span>
         <div className="flex items-center gap-2">
           <Link
+            href="/cadastro"
+            className="rounded-[var(--radius-md)] bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
+          >
+            Criar conta
+          </Link>
+          <Link
             href="/login"
             className="rounded-[var(--radius-md)] px-3 py-2 text-sm font-medium text-foreground hover:bg-surface-muted"
           >

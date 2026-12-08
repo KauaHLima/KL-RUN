@@ -16,6 +16,20 @@ describe('parseEnv', () => {
     expect(env.NEXT_PUBLIC_APP_URL).toBe('http://localhost:3000');
   });
 
+  it('treats empty optional env vars from .env.local as undefined (regression)', () => {
+    const env = parseEnv({
+      ...validBase,
+      NEXT_PUBLIC_MAP_TILES_URL: '',
+      SUPABASE_SERVICE_ROLE_KEY: '',
+      NEXT_PUBLIC_SENTRY_DSN: '',
+      INTEGRATIONS_ENCRYPTION_KEY: '',
+      GARMIN_CLIENT_ID: '',
+    });
+    expect(env.NEXT_PUBLIC_MAP_TILES_URL).toBeUndefined();
+    expect(env.SUPABASE_SERVICE_ROLE_KEY).toBeUndefined();
+    expect(env.INTEGRATIONS_ENCRYPTION_KEY).toBeUndefined();
+  });
+
   it('fails fast when required env vars are missing or invalid', () => {
     expect(() =>
       parseEnv({

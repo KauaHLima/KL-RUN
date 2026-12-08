@@ -51,11 +51,20 @@ export async function middleware(request: NextRequest) {
     .eq('status', 'active');
 
   const roles = (memberships ?? []).map((row) => row.role as OrgRole);
+
+  // Usuário autenticado ainda sem assessoria (ex.: acabou de confirmar e-mail) pode acessar /assessoria para concluir o onboarding
+  if (roles.length === 0) {
+    if (pathname === '/assessoria') {
+      return response;
+    }
+    return NextResponse.redirect(new URL('/assessoria', request.url));
+  }
+
   const allowed = roles.some((role) => canRoleAccessPath(role, pathname));
 
   if (!allowed) {
     const fallbackRole = roles[0];
-    const target = fallbackRole ? defaultHomeForRole(fallbackRole) : '/login';
+    const target = fallbackRole ? defaultHomeForRole(fallbackRole) : '/assessoria';
     return NextResponse.redirect(new URL(target, request.url));
   }
 

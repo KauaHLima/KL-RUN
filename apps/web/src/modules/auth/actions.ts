@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { isAppError } from '@/lib/errors';
 import {
   registerByInvitation,
+  registerOwnerWithOrganization,
   requestPasswordReset,
   sendMagicLink,
   signInWithPassword,
@@ -43,14 +44,16 @@ function mapError(error: unknown): ActionResult {
   };
 }
 
-export async function signInWithPasswordAction(raw: unknown): Promise<ActionResult> {
+export async function signInWithPasswordAction(
+  raw: unknown,
+): Promise<ActionResult<{ redirectTo: string }>> {
   const parsed = passwordLoginSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, code: 'VALIDATION_ERROR', message: 'Verifique e-mail e senha.' };
   }
   try {
-    await signInWithPassword(parsed.data);
-    return { ok: true };
+    const result = await signInWithPassword(parsed.data);
+    return { ok: true, data: { redirectTo: result.redirectTo } };
   } catch (error) {
     return mapError(error);
   }
@@ -77,6 +80,48 @@ export async function requestPasswordResetAction(raw: unknown): Promise<ActionRe
   try {
     await requestPasswordReset(parsed.data);
     return { ok: true, message: 'Se o e-mail existir, enviamos instruções de recuperação.' };
+  } catch (error) {
+    return mapError(error);
+  }
+}
+
+const registerOwnerSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  email: z.string().email(),
+  password: z.string().min(8).max(128),
+  birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  orgName: z.string().trim().min(2).max(120),
+  orgSlug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9-]+$/),
+  termsAccepted: z.boolean(),
+});
+
+export async function registerOwnerAction(raw: unknown): Promise<
+  ActionResult<{ orgId: string | null; needsEmailConfirmation: boolean }>
+> {
+  const parsed = registerOwnerSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      message: 'Preencha todos os campos (slug só letras minúsculas, números e hífen).',
+    };
+  }
+  try {
+    const result = await registerOwnerWithOrganization(parsed.data);
+    return {
+      ok: true,
+      data: {
+        orgId: result.orgId,
+        needsEmailConfirmation: result.needsEmailConfirmation,
+      },
+      message: result.needsEmailConfirmation
+        ? 'Conta criada! Confirme seu e-mail para entrar e finalizar a criação da assessoria.'
+        : undefined,
+    };
   } catch (error) {
     return mapError(error);
   }

@@ -21,6 +21,19 @@ export async function createOrganization(input: { name: string; slug: string }) 
     throw new ForbiddenError();
   }
 
+  // Garante linha em profiles caso o usuário tenha confirmado e-mail antes do onboarding
+  await supabase.from('profiles').upsert(
+    {
+      id: authData.user.id,
+      full_name:
+        typeof authData.user.user_metadata?.full_name === 'string' &&
+        authData.user.user_metadata.full_name.trim()
+          ? authData.user.user_metadata.full_name.trim()
+          : authData.user.email?.split('@')[0] || 'Responsável',
+    },
+    { onConflict: 'id', ignoreDuplicates: true },
+  );
+
   const { data: orgId, error } = await supabase.rpc('create_organization_with_owner', {
     p_name: input.name,
     p_slug: input.slug,

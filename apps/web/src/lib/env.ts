@@ -35,7 +35,11 @@ const envSchema = z.object({
 export type AppEnv = z.infer<typeof envSchema>;
 
 export function parseEnv(source: Record<string, string | undefined>): AppEnv {
-  const parsed = envSchema.safeParse(source);
+  const normalized: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(source)) {
+    normalized[key] = value === '' ? undefined : value;
+  }
+  const parsed = envSchema.safeParse(normalized);
   if (!parsed.success) {
     const fields = parsed.error.issues
       .map((issue) => issue.path.join('.') || 'env')
