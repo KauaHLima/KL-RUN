@@ -1,5 +1,4 @@
 import { generateInviteToken, hashInviteToken } from '@/lib/crypto';
-import { getEnv } from '@/lib/env';
 import { ConflictError, ForbiddenError, ValidationError } from '@/lib/errors';
 import { createLogger } from '@/lib/logger';
 import { enforceRateLimit } from '@/lib/rate-limit';
@@ -55,7 +54,10 @@ export async function createInvitation(input: {
   email: string;
   role: 'coach' | 'athlete';
 }) {
-  const env = getEnv();
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000').replace(
+    /\/+$/,
+    '',
+  );
   const logger = createLogger();
   const supabase = await createSupabaseServerClient();
   const { data: authData } = await supabase.auth.getUser();
@@ -92,7 +94,7 @@ export async function createInvitation(input: {
 
   logger.info('org.invite.created', { orgId: input.orgId, role: input.role });
   return {
-    inviteUrl: `${env.NEXT_PUBLIC_APP_URL}/convite/${rawToken}`,
+    inviteUrl: `${appUrl}/convite/${rawToken}`,
     expiresAt,
   };
 }

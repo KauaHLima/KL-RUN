@@ -18,8 +18,31 @@ import {
   ZONE_BORDER_CLASS,
 } from '@/components/workouts/workout-strip';
 import { saveStructuredWorkoutAction } from '@/modules/plans/actions';
-import type { WorkoutType } from '@/modules/plans/repository';
+import type { WorkoutRecord, WorkoutType } from '@/modules/plans/repository';
 import { WorkoutStepDrawer } from '@/modules/plans/ui/workout-step-drawer';
+
+function createStepId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `step-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function ensureStepIds(list: readonly WorkoutTopLevelStep[]): WorkoutTopLevelStep[] {
+  return list.map((step) => {
+    if (step.kind === 'repeat') {
+      return {
+        ...step,
+        id: step.id ?? createStepId(),
+        steps: step.steps.map((inner) => ({
+          ...inner,
+          id: inner.id ?? createStepId(),
+        })),
+      };
+    }
+    return { ...step, id: step.id ?? createStepId() };
+  });
+}
 
 interface EditingTarget {
   topIndex: number;
@@ -103,17 +126,26 @@ export function WorkoutEditor({
   planId,
   defaultDate,
   paceZones,
+  initialWorkout = null,
 }: {
   planId?: string;
   defaultDate: string;
   paceZones?: readonly PaceZone[];
+  initialWorkout?: WorkoutRecord | null;
 }) {
   const router = useRouter();
-  const [title, setTitle] = React.useState(PRESETS.interval.title);
-  const [scheduledOn, setScheduledOn] = React.useState(defaultDate);
-  const [type, setType] = React.useState<WorkoutType>(PRESETS.interval.type);
-  const [steps, setSteps] = React.useState<WorkoutTopLevelStep[]>(PRESETS.interval.steps);
-  const [hasEditedSteps, setHasEditedSteps] = React.useState(false);
+  const [workoutId, setWorkoutId] = React.useState<string | undefined>(initialWorkout?.id);
+  const [title, setTitle] = React.useState(initialWorkout?.title ?? PRESETS.interval.title);
+  const [scheduledOn, setScheduledOn] = React.useState(
+    initialWorkout?.scheduledOn ?? defaultDate,
+  );
+  const [type, setType] = React.useState<WorkoutType>(
+    initialWorkout?.type ?? PRESETS.interval.type,
+  );
+  const [steps, setSteps] = React.useState<WorkoutTopLevelStep[]>(() =>
+    ensureStepIds(initialWorkout?.structure.steps ?? PRESETS.interval.steps),
+  );
+  const [hasEditedSteps, setHasEditedSteps] = React.useState(Boolean(initialWorkout));
   const [pendingTypePreset, setPendingTypePreset] = React.useState<keyof typeof PRESETS | null>(
     null,
   );
@@ -143,7 +175,7 @@ export function WorkoutEditor({
     const preset = PRESETS[key];
     setTitle(preset.title);
     setType(preset.type);
-    setSteps(preset.steps);
+    setSteps(ensureStepIds(preset.steps));
     setHasEditedSteps(false);
     setPendingTypePreset(null);
     setEditing(null);
@@ -156,7 +188,7 @@ export function WorkoutEditor({
     if (!hasEditedSteps) {
       const preset = PRESETS[suggested];
       setTitle(preset.title);
-      setSteps(preset.steps);
+      setSteps(ensureStepIds(preset.steps));
       setPendingTypePreset(null);
     } else {
       setPendingTypePreset(suggested);
@@ -188,11 +220,11 @@ export function WorkoutEditor({
     const nextIdx = steps.length;
     let newStep: WorkoutLeafStep;
     if (type === 'fartlek') {
-      newStep = { kind: 'work', duration_type: 'time', duration_s: 120, target_type: 'zone', target_zone: 4, zone: 4 };
+      newStep = { id: createStepId(), kind: 'work', duration_type: 'time', duration_s: 120, target_type: 'zone', target_zone: 4, zone: 4 };
     } else if (type === 'tempo') {
-      newStep = { kind: 'work', duration_type: 'time', duration_s: 1800, target_type: 'pace', target_pace_s_per_km: 300 };
+      newStep = { id: createStepId(), kind: 'work', duration_type: 'time', duration_s: 1800, target_type: 'pace', target_pace_s_per_km: 300 };
     } else {
-      newStep = { kind: 'work', duration_type: 'distance', distance_m: 1000, target_type: 'zone', target_zone: 3, zone: 3 };
+      newStep = { id: createStepId(), kind: 'work', duration_type: 'distance', distance_m: 1000, target_type: 'zone', target_zone: 3, zone: 3 };
     }
     setSteps((prev) => [...prev, newStep]);
     setEditing({ topIndex: nextIdx });
@@ -203,19 +235,21 @@ export function WorkoutEditor({
     const repeatBlock: WorkoutTopLevelStep =
       type === 'fartlek'
         ? {
+            id: createStepId(),
             kind: 'repeat',
             times: 6,
             steps: [
-              { kind: 'work', duration_type: 'time', duration_s: 120, target_type: 'zone', target_zone: 4, zone: 4 },
-              { kind: 'recovery', duration_type: 'time', duration_s: 60, target_type: 'zone', target_zone: 2, zone: 2 },
+              { id: createStepId(), kind: 'work', duration_type: 'time', duration_s: 120, target_type: 'zone', target_zone: 4, zone: 4 },
+              { id: createStepId(), kind: 'recovery', duration_type: 'time', duration_s: 60, target_type: 'zone', target_zone: 2, zone: 2 },
             ],
           }
         : {
+            id: createStepId(),
             kind: 'repeat',
             times: 4,
             steps: [
-              { kind: 'work', duration_type: 'distance', distance_m: 400, target_type: 'zone', target_zone: 4, zone: 4 },
-              { kind: 'recovery', duration_type: 'time', duration_s: 90, target_type: 'zone', target_zone: 1, zone: 1 },
+              { id: createStepId(), kind: 'work', duration_type: 'distance', distance_m: 400, target_type: 'zone', target_zone: 4, zone: 4 },
+              { id: createStepId(), kind: 'recovery', duration_type: 'time', duration_s: 90, target_type: 'zone', target_zone: 1, zone: 1 },
             ],
           };
     setSteps((prev) => [...prev, repeatBlock]);
@@ -267,18 +301,24 @@ export function WorkoutEditor({
     setSaving(true);
     setFeedback(null);
     try {
+      const normalizedSteps = ensureStepIds(parsed.data.steps);
       const res = await saveStructuredWorkoutAction({
+        id: workoutId,
         planId,
         scheduledOn,
         type,
         title: title.trim(),
-        structure: parsed.data,
+        structure: { ...parsed.data, steps: normalizedSteps },
       });
       setSaving(false);
       if (!res.ok) {
         setFeedback({ type: 'error', text: res.message });
         return;
       }
+      if (res.data?.workoutId) {
+        setWorkoutId(res.data.workoutId);
+      }
+      setSteps(normalizedSteps);
       setFeedback({
         type: 'ok',
         text: res.data?.requiresRepublish
@@ -400,7 +440,7 @@ export function WorkoutEditor({
           if (step.kind === 'repeat') {
             return (
               <div
-                key={index}
+                key={step.id ?? index}
                 className="rounded-[var(--radius-md)] border border-border bg-surface-muted/40 p-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -465,7 +505,7 @@ export function WorkoutEditor({
                     const visualZone = getStepVisualZone(inner);
                     return (
                       <button
-                        key={innerIdx}
+                        key={inner.id ?? innerIdx}
                         type="button"
                         onClick={() => setEditing({ topIndex: index, innerIndex: innerIdx })}
                         className={`flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border border-l-4 bg-surface px-3 py-2 text-left transition-colors hover:bg-surface-muted/60 ${ZONE_BORDER_CLASS[visualZone] ?? 'border-l-primary'}`}
@@ -492,7 +532,7 @@ export function WorkoutEditor({
           const visualZone = getStepVisualZone(step);
           return (
             <div
-              key={index}
+              key={step.id ?? index}
               className={`flex items-center gap-2 rounded-[var(--radius-md)] border border-border border-l-4 bg-background pr-2 ${ZONE_BORDER_CLASS[visualZone] ?? 'border-l-primary'}`}
             >
               <button

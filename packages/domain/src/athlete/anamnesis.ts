@@ -10,7 +10,14 @@ export const anamnesisAnswersSchema = z.object({
   goal: z.string().trim().min(2).max(200),
   runningHistory: z.string().trim().min(2).max(400),
   practiceTimeMonths: z.number().int().min(0).max(600),
+  practiceTimeValue: z.number().int().min(0).max(600).optional(),
+  practiceTimeUnit: z.enum(['months', 'years']).optional(),
   availableMinutesPerSession: z.number().int().min(15).max(300),
+  availableDays: z.array(z.string()).max(7).optional(),
+  sleepHours: z.string().max(40).optional(),
+  sleepQuality: z.string().max(40).optional(),
+  workRoutine: z.string().max(80).optional(),
+  injuriesNotes: z.string().max(600).optional(),
   healthAndHabits: z.string().trim().min(2).max(600),
 });
 

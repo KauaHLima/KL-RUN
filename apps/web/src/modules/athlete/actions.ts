@@ -48,6 +48,8 @@ export async function submitAnamnesisAction(
   try {
     const data = await submitAnamnesisVersion(parsed.data);
     revalidatePath('/perfil');
+    revalidatePath('/perfil/anamnese');
+    revalidatePath('/hoje');
     return { ok: true, data };
   } catch (error) {
     return mapError(error);

@@ -24,6 +24,7 @@ export interface OrgBillingOverview {
   graceUntil: string | null;
   pixAutomaticEnabled: boolean;
   providerMode: 'asaas' | 'simulated';
+  hasAsaasCustomer: boolean;
   invoices: BillingInvoice[];
 }
 
@@ -54,7 +55,7 @@ export async function getOrgBillingOverview(): Promise<OrgBillingOverview> {
 
   const { data: sub } = await ctx.supabase
     .from('subscriptions')
-    .select('plan, payment_method, status, asaas_subscription_id, grace_until')
+    .select('plan, payment_method, status, asaas_customer_id, asaas_subscription_id, grace_until')
     .eq('org_id', ctx.orgId)
     .maybeSingle();
 
@@ -71,6 +72,7 @@ export async function getOrgBillingOverview(): Promise<OrgBillingOverview> {
     graceUntil: sub?.grace_until ? String(sub.grace_until) : null,
     pixAutomaticEnabled: env.ASAAS_PIX_AUTOMATIC_ENABLED,
     providerMode: provider.mode,
+    hasAsaasCustomer: Boolean(sub?.asaas_customer_id),
     invoices,
   };
 }

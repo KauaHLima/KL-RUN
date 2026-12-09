@@ -10,6 +10,7 @@ export type WorkoutTargetType = z.infer<typeof workoutTargetTypeSchema>;
 
 export const workoutLeafStepSchema = z
   .object({
+    id: z.string().min(1).max(64).optional(),
     kind: z.enum(['warmup', 'work', 'recovery', 'cooldown']),
     label: z.string().trim().min(1).max(80).optional(),
     duration_type: workoutDurationTypeSchema.optional(),
@@ -77,6 +78,7 @@ export const workoutLeafStepSchema = z
  * Permite exatamente um nível de aninhamento: steps internos só aceitam passos folha (sem repeat dentro de repeat).
  */
 export const workoutRepeatStepSchema = z.object({
+  id: z.string().min(1).max(64).optional(),
   kind: z.literal('repeat'),
   label: z.string().trim().min(1).max(80).optional(),
   times: z.number().int().min(1),

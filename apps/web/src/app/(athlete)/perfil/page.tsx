@@ -9,9 +9,12 @@ import { ProfileSettingsPanel } from '@/modules/athlete/ui/profile-settings-pane
 import { getGarminConnectionStatus } from '@/modules/garmin/service';
 import { GarminConnectCard } from '@/modules/garmin/ui/garmin-connect-card';
 import { PushPreferencesPanel } from '@/modules/notifications/ui/push-preferences-panel';
+import { getProfileHubData } from '@/modules/profile/service';
+import { AthleteProfileHub } from '@/modules/profile/ui/athlete-profile-hub';
+import { CoachProfileHub } from '@/modules/profile/ui/coach-profile-hub';
 
 export default async function AthleteProfilePage() {
-  const [session, data, garmin] = await Promise.all([
+  const [session, data, garmin, hubData] = await Promise.all([
     getServerSession(),
     getAthleteProfileSettings().catch(() => ({
       fullName: 'Atleta',
@@ -26,6 +29,7 @@ export default async function AthleteProfilePage() {
       connected: false,
       providerMode: 'simulated' as const,
     })),
+    getProfileHubData().catch(() => null),
   ]);
 
   const displayName = session?.profile.fullName ?? data.fullName;
@@ -52,6 +56,13 @@ export default async function AthleteProfilePage() {
           </button>
         </form>
       </header>
+      {hubData ? (
+        hubData.role === 'coach' || hubData.role === 'owner' ? (
+          <CoachProfileHub data={hubData} />
+        ) : (
+          <AthleteProfileHub data={hubData} />
+        )
+      ) : null}
       <section className="rounded-[var(--radius-lg)] border border-border bg-surface p-5">
         <ThemePicker />
       </section>

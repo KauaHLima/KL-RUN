@@ -8,11 +8,15 @@ import {
 } from './schema';
 
 export interface WorkoutTotals {
+  readonly distanceKm: number;
+  readonly durationSeconds: number;
   readonly plannedDistanceM: number;
   readonly plannedDurationS: number;
 }
 
 export interface LeafMetricEstimate {
+  readonly distanceKm: number;
+  readonly durationSeconds: number;
   readonly distanceM: number;
   readonly durationS: number;
   readonly distanceIsEstimated: boolean;
@@ -42,7 +46,7 @@ function resolveEffectivePaceSecPerKm(
     const zoneNumber = resolveStepZone(step);
     const zone = zoneNumber != null ? zoneMap.get(zoneNumber) : undefined;
     if (zone) {
-      return Math.round((zone.min_s_km + zone.max_s_km) / 2);
+      return (zone.min_s_km + zone.max_s_km) / 2;
     }
   }
   return null;
@@ -56,29 +60,31 @@ export function estimateLeafMetrics(
   const durationType = resolveStepDurationType(step);
   const effectivePaceSecPerKm = resolveEffectivePaceSecPerKm(step, zoneMap);
 
-  const explicitDistanceM =
-    durationType === 'distance' && step.distance_m != null ? step.distance_m : null;
+  const explicitDistanceKm =
+    durationType === 'distance' && step.distance_m != null ? step.distance_m / 1000 : null;
   const explicitDurationS =
     durationType === 'time' && step.duration_s != null ? step.duration_s : null;
 
-  let distanceM = explicitDistanceM ?? 0;
-  let durationS = explicitDurationS ?? 0;
+  let distanceKm = explicitDistanceKm ?? 0;
+  let durationSeconds = explicitDurationS ?? 0;
   let distanceIsEstimated = false;
   let durationIsEstimated = false;
 
-  if (explicitDistanceM == null && explicitDurationS != null && effectivePaceSecPerKm != null) {
-    distanceM = Math.round((explicitDurationS * 1000) / effectivePaceSecPerKm);
+  if (explicitDistanceKm == null && explicitDurationS != null && effectivePaceSecPerKm != null) {
+    distanceKm = explicitDurationS / effectivePaceSecPerKm;
     distanceIsEstimated = true;
   }
 
-  if (explicitDurationS == null && explicitDistanceM != null && effectivePaceSecPerKm != null) {
-    durationS = Math.round((explicitDistanceM * effectivePaceSecPerKm) / 1000);
+  if (explicitDurationS == null && explicitDistanceKm != null && effectivePaceSecPerKm != null) {
+    durationSeconds = explicitDistanceKm * effectivePaceSecPerKm;
     durationIsEstimated = true;
   }
 
   return {
-    distanceM,
-    durationS,
+    distanceKm,
+    durationSeconds,
+    distanceM: Math.round(distanceKm * 1000),
+    durationS: Math.round(durationSeconds),
     distanceIsEstimated,
     durationIsEstimated,
     effectivePaceSecPerKm,
@@ -89,13 +95,13 @@ export function calculateWorkoutTotals(
   structure: WorkoutStructureV1,
   paceZones?: readonly PaceZone[],
 ): WorkoutTotals {
-  let plannedDistanceM = 0;
-  let plannedDurationS = 0;
+  let totalDistanceKm = 0;
+  let totalDurationSeconds = 0;
 
   const accumulateLeaf = (leaf: WorkoutLeafStep, multiplier: number) => {
     const metrics = estimateLeafMetrics(leaf, paceZones);
-    plannedDistanceM += metrics.distanceM * multiplier;
-    plannedDurationS += metrics.durationS * multiplier;
+    totalDistanceKm += metrics.distanceKm * multiplier;
+    totalDurationSeconds += metrics.durationSeconds * multiplier;
   };
 
   for (const step of structure.steps) {
@@ -108,5 +114,10 @@ export function calculateWorkoutTotals(
     }
   }
 
-  return { plannedDistanceM, plannedDurationS };
+  return {
+    distanceKm: totalDistanceKm,
+    durationSeconds: totalDurationSeconds,
+    plannedDistanceM: Math.round(totalDistanceKm * 1000),
+    plannedDurationS: Math.round(totalDurationSeconds),
+  };
 }

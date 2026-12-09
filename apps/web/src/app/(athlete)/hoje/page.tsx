@@ -2,6 +2,8 @@ import messages from '@/messages/pt-BR.json';
 import { getAthleteTodayData } from '@/modules/athlete/service';
 import { TodayWorkoutView } from '@/modules/athlete/ui/today-workout-view';
 
+export const dynamic = 'force-dynamic';
+
 export default async function AthleteTodayPage() {
   const data = await getAthleteTodayData().catch(() => ({
     todayIso: new Date().toISOString().slice(0, 10),
@@ -9,6 +11,7 @@ export default async function AthleteTodayPage() {
     workout: null,
     nextGoal: null,
     anamnesisPending: false,
+    garminConnected: false,
   }));
 
   return (
@@ -23,6 +26,7 @@ export default async function AthleteTodayPage() {
         workout={data.workout}
         nextGoal={data.nextGoal}
         anamnesisPending={data.anamnesisPending}
+        garminConnected={data.garminConnected}
       />
     </div>
   );

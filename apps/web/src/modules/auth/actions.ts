@@ -6,6 +6,7 @@ import { isAppError } from '@/lib/errors';
 import {
   acceptInvitationForCurrentUser,
   completeGoogleOnboarding,
+  registerAthleteSelf,
   registerByInvitation,
   registerOwnerWithOrganization,
   requestPasswordReset,
@@ -195,6 +196,40 @@ export async function acceptInvitationForCurrentUserAction(
   try {
     const result = await acceptInvitationForCurrentUser(parsed.data);
     return { ok: true, data: { orgId: result.orgId, redirectTo: result.redirectTo } };
+  } catch (error) {
+    return mapError(error);
+  }
+}
+
+const registerAthleteSelfSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  email: z.string().email(),
+  password: z.string().min(8).max(128),
+  birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  termsAccepted: z.boolean(),
+  origin: z.string().url().optional(),
+});
+
+export async function registerAthleteSelfAction(
+  raw: unknown,
+): Promise<ActionResult<{ needsEmailConfirmation: boolean }>> {
+  const parsed = registerAthleteSelfSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      message: 'Preencha todos os campos obrigatórios corretamente.',
+    };
+  }
+  try {
+    const result = await registerAthleteSelf(parsed.data);
+    return {
+      ok: true,
+      data: { needsEmailConfirmation: result.needsEmailConfirmation },
+      message: result.needsEmailConfirmation
+        ? 'Conta criada! Confirme seu e-mail para escolher sua assessoria.'
+        : undefined,
+    };
   } catch (error) {
     return mapError(error);
   }

@@ -2,12 +2,13 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Check, Copy, Plus, SlidersHorizontal, X } from 'lucide-react';
 import messages from '@/messages/pt-BR.json';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/state-panel';
 import { createInvitationAction } from '@/modules/organizations/actions';
-import type { DashboardAthleteRow } from '@/modules/coach/service';
+import type { DashboardAthleteRow, PendingJoinRequest } from '@/modules/coach/service';
 
 type FilterMode = 'all' | 'pending_feedback' | 'low_adherence' | 'inactive_days';
 
@@ -39,10 +40,15 @@ function getInitials(name: string): string {
 export function AthletesDashboard({
   orgId,
   athletes,
+  pendingRequests = [],
 }: {
   orgId: string | null;
   athletes: DashboardAthleteRow[];
+  pendingRequests?: PendingJoinRequest[];
 }) {
+  const router = useRouter();
+  const [requests, setRequests] = React.useState<PendingJoinRequest[]>(pendingRequests);
+  const [reviewingId, setReviewingId] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState('');
   const [filter, setFilter] = React.useState<FilterMode>('all');
   const [inactiveDays, setInactiveDays] = React.useState(7);
@@ -85,6 +91,24 @@ export function AthletesDashboard({
     });
   }, [athletes, query, filter, inactiveDays, mountNowMs]);
 
+  async function handleReviewRequest(athleteId: string, decision: 'approve' | 'decline') {
+    if (!orgId) return;
+    setReviewingId(athleteId);
+    try {
+      const res = await fetch('/api/orgs/review-join', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ orgId, athleteId, decision }),
+      });
+      if (res.ok) {
+        setRequests((prev) => prev.filter((r) => r.userId !== athleteId));
+        router.refresh();
+      }
+    } finally {
+      setReviewingId(null);
+    }
+  }
+
   async function handleInvite(event: React.FormEvent) {
     event.preventDefault();
     if (!orgId) return;
@@ -98,7 +122,17 @@ export function AthletesDashboard({
       setInviteError(res.message);
       return;
     }
-    setInviteUrl(res.data?.inviteUrl ?? null);
+    const rawUrl = res.data?.inviteUrl ?? null;
+    if (rawUrl) {
+      try {
+        const parsed = new URL(rawUrl);
+        setInviteUrl(`${window.location.origin}${parsed.pathname}`);
+      } catch {
+        setInviteUrl(rawUrl);
+      }
+    } else {
+      setInviteUrl(null);
+    }
     setInviteEmail('');
   }
 
@@ -143,6 +177,43 @@ export function AthletesDashboard({
           </Button>
         ) : null}
       </header>
+
+      {requests.length > 0 ? (
+        <section className="space-y-3 rounded-[var(--radius-lg)] border border-primary/40 bg-surface p-4">
+          <h2 className="text-sm font-semibold">
+            Solicitações pendentes ({requests.length})
+          </h2>
+          <ul className="divide-y divide-border">
+            {requests.map((req) => (
+              <li
+                key={req.userId}
+                className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+              >
+                <span className="font-medium text-foreground">{req.fullName}</span>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={reviewingId === req.userId}
+                    onClick={() => handleReviewRequest(req.userId, 'approve')}
+                  >
+                    Aprovar
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={reviewingId === req.userId}
+                    onClick={() => handleReviewRequest(req.userId, 'decline')}
+                  >
+                    Recusar
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-4">
@@ -368,6 +439,10 @@ export function AthletesDashboard({
                   {messages.org.inviteReady}
                 </p>
                 <p className="break-all font-mono text-xs">{inviteUrl}</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Dica: abra este link em uma aba anônima para criar e testar a conta do atleta sem
+                  sair da sua conta atual.
+                </p>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"

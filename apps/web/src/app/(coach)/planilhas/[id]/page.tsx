@@ -56,6 +56,7 @@ export default async function PlanDetailPage({
         planId={data.plan.id}
         defaultDate={data.plan.startsOn}
         paceZones={data.zoneSets[0]?.zones}
+        initialWorkout={data.workouts[0] ?? null}
       />
     </div>
   );

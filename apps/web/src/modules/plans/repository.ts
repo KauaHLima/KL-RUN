@@ -1,6 +1,7 @@
 import type { WorkoutStatus } from '@/domain/workouts/state-machine';
 import type { WorkoutStructureV1 } from '@/domain/workouts/schema';
 import type { VersionedPaceZoneSet } from '@/domain/zones/resolve';
+import { ValidationError } from '@/lib/errors';
 import { getServerSession } from '@/lib/auth/session';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
@@ -286,7 +287,12 @@ export async function createSupabasePlansRepository(): Promise<PlansRepository> 
         .upsert(payload)
         .select('*')
         .single();
-      if (error || !data) throw new Error('WORKOUT_UPSERT_FAILED');
+      if (error || !data) {
+        const detail = error
+          ? `${error.message}${error.code ? ` [${error.code}]` : ''}`
+          : 'Resposta vazia do banco de dados.';
+        throw new ValidationError(`Não foi possível salvar o treino: ${detail}`);
+      }
       return {
         id: String(data.id),
         orgId: String(data.org_id),

@@ -30,6 +30,26 @@ const LEAF_KINDS: readonly WorkoutLeafStep['kind'][] = [
 const NO_SPIN_CLASS =
   '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none';
 
+const MIN_PACE_S = 120; // 2:00/km
+const MAX_PACE_S = 900; // 15:00/km
+
+function formatPaceMmSs(secondsPerKm: number): string {
+  const m = Math.floor(secondsPerKm / 60);
+  const s = Math.round(secondsPerKm % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function parsePaceMmSs(raw: string): number | null {
+  const match = raw.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const min = Number(match[1]);
+  const sec = Number(match[2]);
+  if (!Number.isFinite(min) || !Number.isFinite(sec) || sec >= 60) return null;
+  const total = min * 60 + sec;
+  if (total < MIN_PACE_S || total > MAX_PACE_S) return null;
+  return total;
+}
+
 function parseOptionalInt(raw: string): number | null {
   const trimmed = raw.trim();
   if (trimmed === '') return null;
@@ -83,12 +103,7 @@ export function WorkoutStepDrawer({
   const [zone, setZone] = React.useState<number>(() => resolveStepZone(step) ?? 2);
 
   const initialPace = step.target_pace_s_per_km ?? 300;
-  const [paceMinText, setPaceMinText] = React.useState<string>(() =>
-    String(Math.floor(initialPace / 60)),
-  );
-  const [paceSecText, setPaceSecText] = React.useState<string>(() =>
-    String(initialPace % 60).padStart(2, '0'),
-  );
+  const [rawPace, setRawPace] = React.useState<string>(() => formatPaceMmSs(initialPace));
 
   const [validationError, setValidationError] = React.useState<string | null>(null);
 
@@ -111,15 +126,13 @@ export function WorkoutStepDrawer({
 
     let target_pace_s_per_km: number | undefined;
     if (targetType === 'pace') {
-      const pm = parseOptionalInt(paceMinText);
-      const ps = parseOptionalInt(paceSecText) ?? 0;
-      if (pm === null) return null;
-      const totalPace = pm * 60 + Math.min(59, ps);
-      if (totalPace < 120 || totalPace > 1200) return null;
-      target_pace_s_per_km = totalPace;
+      const parsedPace = parsePaceMmSs(rawPace);
+      if (parsedPace === null) return null;
+      target_pace_s_per_km = parsedPace;
     }
 
     return {
+      id: step.id,
       kind,
       label: notes.trim() ? notes.trim() : undefined,
       duration_type: durationType,
@@ -131,6 +144,7 @@ export function WorkoutStepDrawer({
       target_pace_s_per_km,
     };
   }, [
+    step.id,
     kind,
     notes,
     durationType,
@@ -140,8 +154,7 @@ export function WorkoutStepDrawer({
     secText,
     targetType,
     zone,
-    paceMinText,
-    paceSecText,
+    rawPace,
   ]);
 
   const liveEstimate = React.useMemo(
@@ -168,15 +181,9 @@ export function WorkoutStepDrawer({
     }
 
     if (targetType === 'pace') {
-      const pm = parseOptionalInt(paceMinText);
-      const ps = parseOptionalInt(paceSecText) ?? 0;
-      if (pm === null) {
-        setValidationError('Informe o ritmo alvo em min/km (ex.: 5:00).');
-        return;
-      }
-      const totalPace = pm * 60 + Math.min(59, ps);
-      if (totalPace < 120 || totalPace > 1200) {
-        setValidationError('O ritmo alvo deve ficar entre 02:00/km e 20:00/km.');
+      const parsedPace = parsePaceMmSs(rawPace);
+      if (parsedPace === null) {
+        setValidationError('Informe um ritmo válido em mm:ss entre 2:00 e 15:00/km (ex.: 5:00).');
         return;
       }
     }
@@ -445,48 +452,33 @@ export function WorkoutStepDrawer({
 
             {targetType === 'pace' ? (
               <div className="space-y-1.5">
-                <p className="text-xs text-muted-foreground">Ritmo alvo (mm:ss / km)</p>
+                <label htmlFor="step-pace-raw" className="block text-xs text-muted-foreground">
+                  Ritmo alvo (mm:ss / km — entre 2:00 e 15:00)
+                </label>
                 <div className="flex items-center gap-2">
                   <input
-                    id="step-pace-min"
-                    aria-label="Minutos por km"
+                    id="step-pace-raw"
                     type="text"
                     inputMode="numeric"
                     autoComplete="off"
-                    placeholder="5"
-                    value={paceMinText}
+                    placeholder="5:00"
+                    value={rawPace}
                     onChange={(e) => {
-                      const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
-                      setPaceMinText(digits);
+                      const cleaned = e.target.value.replace(/[^0-9:]/g, '').slice(0, 5);
+                      setRawPace(cleaned);
+                      setValidationError(null);
                     }}
                     onBlur={() => {
-                      const val = parseOptionalInt(paceMinText);
-                      if (val !== null) {
-                        setPaceMinText(String(Math.min(19, Math.max(2, val))));
+                      const trimmed = rawPace.trim();
+                      if (!trimmed) return;
+                      const digitsOnly = /^\d{1,2}$/.test(trimmed);
+                      const candidate = digitsOnly ? `${trimmed}:00` : trimmed;
+                      const parsed = parsePaceMmSs(candidate);
+                      if (parsed !== null) {
+                        setRawPace(formatPaceMmSs(parsed));
                       }
                     }}
-                    className={`h-10 w-20 rounded-[var(--radius-md)] border border-border bg-background px-3 text-center text-sm tabular-nums ${NO_SPIN_CLASS}`}
-                  />
-                  <span className="font-bold text-muted-foreground">:</span>
-                  <input
-                    id="step-pace-sec"
-                    aria-label="Segundos por km"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    placeholder="00"
-                    value={paceSecText}
-                    onChange={(e) => {
-                      const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
-                      setPaceSecText(digits);
-                    }}
-                    onBlur={() => {
-                      const val = parseOptionalInt(paceSecText);
-                      if (val !== null) {
-                        setPaceSecText(String(Math.min(59, val)).padStart(2, '0'));
-                      }
-                    }}
-                    className={`h-10 w-20 rounded-[var(--radius-md)] border border-border bg-background px-3 text-center text-sm tabular-nums ${NO_SPIN_CLASS}`}
+                    className={`h-10 w-32 rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums ${NO_SPIN_CLASS}`}
                   />
                   <span className="text-xs font-medium text-muted-foreground">/ km</span>
                 </div>

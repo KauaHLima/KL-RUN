@@ -100,7 +100,9 @@ describe('workouts schema & totals', () => {
       version: 1,
       steps: [{ kind: 'work', duration_type: 'time', duration_s: 1800, target_type: 'none' }],
     });
-    expect(calculateWorkoutTotals(timeOnly)).toEqual({
+    expect(calculateWorkoutTotals(timeOnly)).toMatchObject({
+      distanceKm: 0,
+      durationSeconds: 1800,
       plannedDistanceM: 0,
       plannedDurationS: 1800,
     });
@@ -126,7 +128,9 @@ describe('workouts schema & totals', () => {
       expect(est.distanceIsEstimated).toBe(true);
       expect(est.durationS).toBe(2400);
     }
-    expect(calculateWorkoutTotals(tempo40)).toEqual({
+    expect(calculateWorkoutTotals(tempo40)).toMatchObject({
+      distanceKm: 8,
+      durationSeconds: 2400,
       plannedDistanceM: 8000,
       plannedDurationS: 2400,
     });
@@ -144,7 +148,9 @@ describe('workouts schema & totals', () => {
         },
       ],
     });
-    expect(calculateWorkoutTotals(dist10k)).toEqual({
+    expect(calculateWorkoutTotals(dist10k)).toMatchObject({
+      distanceKm: 10,
+      durationSeconds: 2700,
       plannedDistanceM: 10000,
       plannedDurationS: 2700,
     });
@@ -175,11 +181,11 @@ describe('workouts schema & totals', () => {
         },
       ],
     });
-    // Cada volta: 500m (120/240 km) + 167m (60/360 km) = 667m -> 8x = 5336m; tempo = 8 * 180s = 1440s
-    expect(calculateWorkoutTotals(repeat8x)).toEqual({
-      plannedDistanceM: 8 * (500 + 167),
-      plannedDurationS: 8 * 180,
-    });
+    // Cada volta: 0,5 km + 0,1666... km = 0,6666... km -> 8x = 5,3333... km (5333 m); tempo = 1440s
+    const repeatTotals = calculateWorkoutTotals(repeat8x);
+    expect(repeatTotals.distanceKm).toBeCloseTo(8 * (120 / 240 + 60 / 360), 6);
+    expect(repeatTotals.plannedDistanceM).toBe(5333);
+    expect(repeatTotals.plannedDurationS).toBe(8 * 180);
 
     // 5. Estimativa via zona de ritmo vigente
     const zones = timeTrialZoneCalculator.calculate({ distanceM: 5000, durationS: 1250 });
@@ -198,7 +204,7 @@ describe('workouts schema & totals', () => {
       ],
     });
     const zoneTotals = calculateWorkoutTotals(byZone, zones);
-    const expectedMidPace = Math.round(((z4?.min_s_km ?? 0) + (z4?.max_s_km ?? 0)) / 2);
+    const expectedMidPace = ((z4?.min_s_km ?? 0) + (z4?.max_s_km ?? 0)) / 2;
     expect(zoneTotals.plannedDistanceM).toBe(Math.round((1200 * 1000) / expectedMidPace));
     expect(zoneTotals.plannedDurationS).toBe(1200);
 

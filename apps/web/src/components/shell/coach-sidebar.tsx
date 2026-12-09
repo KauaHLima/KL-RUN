@@ -8,6 +8,7 @@ import {
   LogOut,
   MessageSquare,
   Settings,
+  User,
   Users,
 } from 'lucide-react';
 import messages from '@/messages/pt-BR.json';
@@ -19,6 +20,12 @@ const navItems = [
   { href: '/planilhas', label: messages.coachNav.plans, shortLabel: 'Planilhas', icon: ClipboardList },
   { href: '/feedbacks', label: messages.coachNav.feedbacks, shortLabel: 'Feedbacks', icon: MessageSquare },
   { href: '/configuracoes', label: messages.coachNav.settings, shortLabel: 'Ajustes', icon: Settings },
+] as const;
+
+const desktopSidebarItems = [
+  ...navItems.slice(0, 3),
+  { href: '/configuracoes/perfil', label: 'Perfil', icon: User },
+  navItems[3],
 ] as const;
 
 function getInitials(name: string): string {
@@ -47,8 +54,11 @@ export function CoachSidebar({
           {messages.coachNav.sectionTitle}
         </p>
         <ul className="flex flex-col gap-1">
-          {navItems.map(({ href, label, icon: Icon }) => {
-            const active = pathname === href || pathname.startsWith(`${href}/`);
+          {desktopSidebarItems.map(({ href, label, icon: Icon }) => {
+            const active =
+              href === '/configuracoes'
+                ? pathname === '/configuracoes'
+                : pathname === href || pathname.startsWith(`${href}/`);
             return (
               <li key={href}>
                 <Link
@@ -192,6 +202,16 @@ export function CoachMobileUserMenu({
             </p>
           </div>
           <div className="mt-1 space-y-1">
+            <Link
+              href="/configuracoes/perfil"
+              prefetch={true}
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex w-full items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-xs font-medium text-foreground hover:bg-surface-muted"
+            >
+              <User className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Perfil</span>
+            </Link>
             <Link
               href="/configuracoes"
               prefetch={true}

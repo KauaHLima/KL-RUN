@@ -8,7 +8,13 @@ import { manualZoneCalculator, type PaceZone } from '@/domain/zones/calculator';
 import { getServerSession } from '@/lib/auth/session';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/errors';
 import { createLogger } from '@/lib/logger';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
+
+export interface PendingJoinRequest {
+  userId: string;
+  fullName: string;
+}
 
 export interface DashboardAthleteRow {
   athleteId: string;
@@ -75,19 +81,45 @@ async function assertWritableOrg(
 export async function listCoachDashboardAthletes(): Promise<{
   orgId: string | null;
   athletes: DashboardAthleteRow[];
+  pendingRequests: PendingJoinRequest[];
 }> {
   const ctx = await getCoachContext().catch(() => null);
-  if (!ctx) return { orgId: null, athletes: [] };
+  if (!ctx) return { orgId: null, athletes: [], pendingRequests: [] };
 
   const { supabase, orgId } = ctx;
-  const { data: links } = await supabase
-    .from('coach_athletes')
-    .select('athlete_id, profiles:athlete_id(full_name, timezone)')
-    .eq('org_id', orgId)
-    .is('ended_at', null);
+  const [{ data: links }, pendingRequests] = await Promise.all([
+    supabase
+      .from('coach_athletes')
+      .select('athlete_id, profiles:athlete_id(full_name, timezone)')
+      .eq('org_id', orgId)
+      .is('ended_at', null),
+    (async (): Promise<PendingJoinRequest[]> => {
+      try {
+        const admin = createSupabaseAdminClient();
+        const { data: pending } = await admin
+          .from('memberships')
+          .select('user_id, profiles:user_id(full_name)')
+          .eq('org_id', orgId)
+          .eq('role', 'athlete')
+          .eq('status', 'inactive');
+        return (pending ?? []).map((row) => {
+          const prof = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
+          return {
+            userId: String(row.user_id),
+            fullName:
+              prof && typeof prof === 'object' && 'full_name' in prof
+                ? String(prof.full_name)
+                : 'Atleta',
+          };
+        });
+      } catch {
+        return [];
+      }
+    })(),
+  ]);
 
   const athleteIds = (links ?? []).map((row) => String(row.athlete_id));
-  if (athleteIds.length === 0) return { orgId, athletes: [] };
+  if (athleteIds.length === 0) return { orgId, athletes: [], pendingRequests };
 
   const now = new Date();
   const weekAgoIso = new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
@@ -166,7 +198,7 @@ export async function listCoachDashboardAthletes(): Promise<{
     };
   });
 
-  return { orgId, athletes: rows };
+  return { orgId, athletes: rows, pendingRequests };
 }
 
 export async function getAthleteProfileDetail(athleteId: string): Promise<AthleteProfileDetail> {

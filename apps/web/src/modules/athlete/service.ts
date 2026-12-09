@@ -66,12 +66,13 @@ export async function getAthleteTodayData(): Promise<{
   workout: AthleteWorkoutView | null;
   nextGoal: AthleteGoalView | null;
   anamnesisPending: boolean;
+  garminConnected: boolean;
 }> {
   const ctx = await getAthleteContext();
   const now = new Date();
   const todayIso = getLocalDateInTimezone(now, ctx.timezone);
 
-  const [{ data: wo }, { data: goals }, { data: anamnesisRow }] = await Promise.all([
+  const [{ data: wo }, { data: goals }, anamnesisRes, { data: garminRow }] = await Promise.all([
     ctx.supabase
       .from('workouts')
       .select('*')
@@ -86,10 +87,18 @@ export async function getAthleteTodayData(): Promise<{
       .gte('race_date', todayIso)
       .order('race_date', { ascending: true })
       .limit(1),
+    ctx.orgId
+      ? ctx.supabase.rpc('read_anamnesis', { p_org_id: ctx.orgId, p_athlete_id: ctx.userId })
+      : ctx.supabase
+          .from('anamneses')
+          .select('id')
+          .eq('athlete_id', ctx.userId)
+          .limit(1),
     ctx.supabase
-      .from('anamneses')
+      .from('integrations')
       .select('id')
       .eq('athlete_id', ctx.userId)
+      .eq('provider', 'garmin')
       .limit(1)
       .maybeSingle(),
   ]);
@@ -137,12 +146,16 @@ export async function getAthleteTodayData(): Promise<{
       }
     : null;
 
+  const hasAnamnesis =
+    Array.isArray(anamnesisRes.data) && anamnesisRes.data.length > 0;
+
   return {
     todayIso,
     timezone: ctx.timezone,
     workout,
     nextGoal,
-    anamnesisPending: !anamnesisRow,
+    anamnesisPending: !hasAnamnesis,
+    garminConnected: Boolean(garminRow),
   };
 }
 

@@ -7,11 +7,9 @@ import {
   getPlanPriceCents,
   type BillingCycle,
   type BillingPlanId,
-  type PaymentMethod,
 } from '@/domain/billing/subscription';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/state-panel';
-import { subscribeOrganizationAction } from '@/modules/billing/actions';
 import type { OrgBillingOverview } from '@/modules/billing/service';
 
 function translateBillingStatus(status: OrgBillingOverview['billingStatus']): string {
@@ -50,7 +48,7 @@ export function BillingPanel({ overview }: { overview: OrgBillingOverview }) {
     overview.plan === 'pro' ? 'pro' : 'starter',
   );
   const [cycle, setCycle] = React.useState<BillingCycle>('monthly');
-  const [paymentMethod, setPaymentMethod] = React.useState<PaymentMethod>('pix');
+  const [cpfCnpj, setCpfCnpj] = React.useState('');
   const [saving, setSaving] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{
     type: 'ok' | 'error';
@@ -64,17 +62,34 @@ export function BillingPanel({ overview }: { overview: OrgBillingOverview }) {
     event.preventDefault();
     setSaving(true);
     setFeedback(null);
-    const res = await subscribeOrganizationAction({ plan, cycle, paymentMethod });
-    setSaving(false);
-    if (!res.ok) {
-      setFeedback({ type: 'error', text: res.message });
-      return;
+    try {
+      const res = await fetch('/api/billing/subscribe', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          orgId: overview.orgId,
+          plan,
+          billingCycle: cycle,
+          name: overview.orgName,
+          ...(!overview.hasAsaasCustomer ? { cpfCnpj } : {}),
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { invoiceUrl?: string; error?: string }
+        | null;
+      setSaving(false);
+      if (!res.ok || !data?.invoiceUrl) {
+        setFeedback({
+          type: 'error',
+          text: data?.error ?? 'Não foi possível iniciar o checkout da assinatura.',
+        });
+        return;
+      }
+      window.location.href = data.invoiceUrl;
+    } catch {
+      setSaving(false);
+      setFeedback({ type: 'error', text: 'Falha de conexão ao gerar assinatura.' });
     }
-    setFeedback({
-      type: 'ok',
-      text: `Assinatura gerada (vencimento em ${res.data?.nextDueDate}).`,
-      url: res.data?.paymentUrl,
-    });
   }
 
   return (
@@ -144,22 +159,23 @@ export function BillingPanel({ overview }: { overview: OrgBillingOverview }) {
               <option value="yearly">Anual</option>
             </select>
           </div>
-          <div>
-            <label htmlFor="bill-method" className="block text-xs font-medium">Forma de pagamento</label>
-            <select
-              id="bill-method"
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-2 text-sm"
-            >
-              <option value="pix">Pix</option>
-              <option value="boleto">Boleto</option>
-              <option value="credit_card">Cartão de crédito</option>
-              {overview.pixAutomaticEnabled ? (
-                <option value="pix_automatic">Pix Automático</option>
-              ) : null}
-            </select>
-          </div>
+          {!overview.hasAsaasCustomer ? (
+            <div>
+              <label htmlFor="bill-cpfcnpj" className="block text-xs font-medium">
+                CPF ou CNPJ do titular
+              </label>
+              <input
+                id="bill-cpfcnpj"
+                type="text"
+                inputMode="numeric"
+                required
+                placeholder="Somente números"
+                value={cpfCnpj}
+                onChange={(e) => setCpfCnpj(e.target.value)}
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums"
+              />
+            </div>
+          ) : null}
         </div>
 
         {feedback ? (
@@ -177,7 +193,7 @@ export function BillingPanel({ overview }: { overview: OrgBillingOverview }) {
         ) : null}
 
         <Button type="submit" disabled={saving}>
-          {saving ? 'Gerando...' : `Assinar (${formatCentsPtBr(selectedPrice)})`}
+          {saving ? 'Redirecionando...' : `Assinar / Gerenciar Plano (${formatCentsPtBr(selectedPrice)})`}
         </Button>
       </form>
 

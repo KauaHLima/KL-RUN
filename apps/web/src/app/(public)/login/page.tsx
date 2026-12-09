@@ -33,6 +33,9 @@ export default async function LoginPage({
         <h1 className="text-2xl font-bold tracking-tight">
           {messages.pages.login.title}
         </h1>
+        <p className="text-sm text-muted-foreground">
+          Entre na sua conta de atleta ou treinador.
+        </p>
       </div>
       <LoginForm nextPath={safeNext} initialError={initialError} />
     </main>

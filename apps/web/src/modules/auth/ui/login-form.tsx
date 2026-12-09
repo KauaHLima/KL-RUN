@@ -153,13 +153,22 @@ export function LoginForm({
         >
           {messages.auth.forgotPasswordLink}
         </Link>
-        <Link
-          href="/cadastro"
-          prefetch={true}
-          className="text-xs font-semibold text-primary underline hover:opacity-80"
-        >
-          Criar conta para assessoria
-        </Link>
+        <div className="flex w-full flex-col gap-1.5 border-t border-border pt-3">
+          <Link
+            href="/cadastro/atleta"
+            prefetch={true}
+            className="text-xs font-semibold text-primary underline hover:opacity-80"
+          >
+            Criar conta como Atleta
+          </Link>
+          <Link
+            href="/cadastro"
+            prefetch={true}
+            className="text-xs font-medium text-muted-foreground underline hover:text-foreground"
+          >
+            Criar conta para Assessoria (Treinador)
+          </Link>
+        </div>
       </div>
     </section>
   );

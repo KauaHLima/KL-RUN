@@ -7,6 +7,7 @@ import { hashInviteToken } from '@/lib/crypto';
 import { ConflictError, ForbiddenError, ValidationError } from '@/lib/errors';
 import { createLogger } from '@/lib/logger';
 import { enforceRateLimit } from '@/lib/rate-limit';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 const TERMS_VERSION = '2026-12';
@@ -250,6 +251,142 @@ export async function requestPasswordReset(input: { email: string; origin?: stri
   return { ok: true as const };
 }
 
+async function finalizeInvitationWithAdmin(input: {
+  token: string;
+  userId: string;
+  fullName: string;
+  birthDate: string;
+  healthDataAccepted: boolean;
+}) {
+  const logger = createLogger();
+  const admin = createSupabaseAdminClient();
+  const tokenHash = hashInviteToken(input.token);
+  const nowIso = new Date().toISOString();
+
+  const { data: invitation, error: invLookupErr } = await admin
+    .from('invitations')
+    .select('id, org_id, role, invited_by, expires_at, accepted_at')
+    .eq('token_hash', tokenHash)
+    .is('accepted_at', null)
+    .gt('expires_at', nowIso)
+    .maybeSingle();
+
+  if (invLookupErr) {
+    console.error('[auth.invite.lookup_failed]', invLookupErr);
+    logger.error('auth.invite.lookup_failed', { userId: input.userId, code: invLookupErr.code });
+    throw new ValidationError(`Erro ao validar convite: ${invLookupErr.message}`);
+  }
+  if (!invitation) {
+    throw new ValidationError('Convite inválido, expirado ou já utilizado.');
+  }
+
+  const orgId = String(invitation.org_id);
+  const role = invitation.role as OrgRole;
+
+  const { error: profileError } = await admin.from('profiles').upsert(
+    {
+      id: input.userId,
+      full_name: input.fullName.trim(),
+      birth_date: input.birthDate,
+      timezone: 'America/Sao_Paulo',
+      privacy_radius_m: 200,
+      quiet_hours_start: 22,
+      quiet_hours_end: 7,
+      notify_workout_published: true,
+      notify_feedback_replied: true,
+      notify_daily_reminder: true,
+    },
+    { onConflict: 'id' },
+  );
+
+  if (profileError) {
+    console.error('[auth.invite.profile_failed]', profileError);
+    logger.error('auth.invite.profile_failed', { userId: input.userId, code: profileError.code });
+    throw new ValidationError(`Não foi possível salvar o perfil: ${profileError.message}`);
+  }
+
+  const { error: memberError } = await admin.from('memberships').upsert(
+    {
+      org_id: orgId,
+      user_id: input.userId,
+      role,
+      status: 'active',
+    },
+    { onConflict: 'org_id,user_id' },
+  );
+
+  if (memberError) {
+    console.error('[auth.invite.membership_failed]', memberError);
+    logger.error('auth.invite.membership_failed', { userId: input.userId, code: memberError.code });
+    throw new ValidationError(`Não foi possível vincular à assessoria: ${memberError.message}`);
+  }
+
+  if (role === 'athlete' && invitation.invited_by) {
+    const { data: existingLink } = await admin
+      .from('coach_athletes')
+      .select('id')
+      .eq('org_id', orgId)
+      .eq('athlete_id', input.userId)
+      .is('ended_at', null)
+      .maybeSingle();
+
+    if (!existingLink) {
+      const { error: linkError } = await admin.from('coach_athletes').insert({
+        org_id: orgId,
+        coach_id: String(invitation.invited_by),
+        athlete_id: input.userId,
+      });
+      if (linkError) {
+        console.error('[auth.invite.coach_athlete_failed]', linkError);
+        logger.error('auth.invite.coach_athlete_failed', {
+          userId: input.userId,
+          code: linkError.code,
+        });
+        throw new ValidationError(`Não foi possível vincular ao treinador: ${linkError.message}`);
+      }
+    }
+  }
+
+  const consentsToInsert = [
+    {
+      user_id: input.userId,
+      org_id: orgId,
+      purpose: 'terms',
+      version: TERMS_VERSION,
+    },
+    ...(input.healthDataAccepted
+      ? [
+          {
+            user_id: input.userId,
+            org_id: orgId,
+            purpose: 'health_data',
+            version: HEALTH_CONSENT_VERSION,
+          },
+        ]
+      : []),
+  ];
+
+  const { error: consentError } = await admin.from('consents').insert(consentsToInsert);
+  if (consentError) {
+    console.error('[auth.invite.consent_failed]', consentError);
+    logger.error('auth.invite.consent_failed', { userId: input.userId, code: consentError.code });
+    throw new ValidationError(`Não foi possível registrar consentimentos: ${consentError.message}`);
+  }
+
+  const { error: acceptErr } = await admin
+    .from('invitations')
+    .update({ accepted_at: nowIso })
+    .eq('id', String(invitation.id));
+
+  if (acceptErr) {
+    console.error('[auth.invite.mark_accepted_failed]', acceptErr);
+    throw new ValidationError(`Erro ao finalizar convite: ${acceptErr.message}`);
+  }
+
+  logger.info('auth.invite.completed', { userId: input.userId, orgId, role });
+  return { ok: true as const, orgId, redirectTo: resolveRoleHome(role) };
+}
+
 export async function registerByInvitation(input: {
   token: string;
   fullName: string;
@@ -259,7 +396,6 @@ export async function registerByInvitation(input: {
   termsAccepted: boolean;
   healthDataAccepted: boolean;
 }) {
-  const logger = createLogger();
   const todayIso = new Date().toISOString().slice(0, 10);
   const ageCheck = evaluateAdultRegistration(
     input.birthDate,
@@ -280,10 +416,30 @@ export async function registerByInvitation(input: {
     throw new ValidationError('É obrigatório aceitar os Termos de Uso para continuar.');
   }
 
+  // Valida convite antes de criar usuário no Auth
+  const admin = createSupabaseAdminClient();
+  const { data: validInvite } = await admin
+    .from('invitations')
+    .select('id')
+    .eq('token_hash', hashInviteToken(input.token))
+    .is('accepted_at', null)
+    .gt('expires_at', new Date().toISOString())
+    .maybeSingle();
+
+  if (!validInvite) {
+    throw new ValidationError('Convite inválido, expirado ou já utilizado.');
+  }
+
   const supabase = await createSupabaseServerClient();
   const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
     email: input.email,
     password: input.password,
+    options: {
+      data: {
+        full_name: input.fullName.trim(),
+        birth_date: input.birthDate,
+      },
+    },
   });
 
   if (signUpError || !signUpData.user) {
@@ -295,41 +451,13 @@ export async function registerByInvitation(input: {
     );
   }
 
-  const userId = signUpData.user.id;
-  const { error: profileError } = await supabase.from('profiles').upsert({
-    id: userId,
-    full_name: input.fullName.trim(),
-    birth_date: input.birthDate,
+  return finalizeInvitationWithAdmin({
+    token: input.token,
+    userId: signUpData.user.id,
+    fullName: input.fullName,
+    birthDate: input.birthDate,
+    healthDataAccepted: input.healthDataAccepted,
   });
-
-  if (profileError) {
-    logger.error('auth.register.profile_failed', { userId });
-    throw new ValidationError('Não foi possível salvar o perfil do usuário.');
-  }
-
-  const tokenHash = hashInviteToken(input.token);
-  const { data: orgId, error: inviteError } = await supabase.rpc('accept_invitation', {
-    p_token_hash: tokenHash,
-    p_terms_version: TERMS_VERSION,
-    p_health_consent_version: input.healthDataAccepted ? HEALTH_CONSENT_VERSION : null,
-  });
-
-  if (inviteError) {
-    logger.warn('auth.register.invite_failed', { userId, code: inviteError.code });
-    throw new ValidationError('Convite inválido, expirado ou já utilizado.');
-  }
-
-  const { data: acceptedMembership } = await supabase
-    .from('memberships')
-    .select('role')
-    .eq('user_id', userId)
-    .eq('org_id', String(orgId))
-    .eq('status', 'active')
-    .maybeSingle();
-
-  const role = (acceptedMembership?.role as OrgRole | undefined) ?? 'athlete';
-  logger.info('auth.register.completed', { userId, orgId });
-  return { ok: true as const, orgId: String(orgId), redirectTo: resolveRoleHome(role) };
 }
 
 export async function registerOwnerWithOrganization(input: {
@@ -524,7 +652,6 @@ export async function acceptInvitationForCurrentUser(input: {
   termsAccepted: boolean;
   healthDataAccepted: boolean;
 }) {
-  const logger = createLogger();
   const todayIso = new Date().toISOString().slice(0, 10);
   const ageCheck = evaluateAdultRegistration(
     input.birthDate,
@@ -550,39 +677,90 @@ export async function acceptInvitationForCurrentUser(input: {
     throw new ForbiddenError('Faça login para aceitar o convite.');
   }
 
-  const { error: profileError } = await supabase.from('profiles').upsert({
-    id: user.id,
-    full_name: input.fullName.trim(),
-    birth_date: input.birthDate,
+  return finalizeInvitationWithAdmin({
+    token: input.token,
+    userId: user.id,
+    fullName: input.fullName,
+    birthDate: input.birthDate,
+    healthDataAccepted: input.healthDataAccepted,
   });
+}
+
+export async function registerAthleteSelf(input: {
+  fullName: string;
+  email: string;
+  password: string;
+  birthDate: string;
+  termsAccepted: boolean;
+  origin?: string;
+}) {
+  await enforceRateLimit({
+    scope: 'login',
+    identifier: input.email,
+    maxHits: 5,
+    windowSeconds: 900,
+  });
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const ageCheck = evaluateAdultRegistration(input.birthDate, todayIso, isMinorsEnabled());
+  if (!ageCheck.allowed) {
+    if (ageCheck.reason === 'MINORS_DISABLED') {
+      throw new ForbiddenError('Cadastro disponível para maiores de 18 anos.');
+    }
+    throw new ValidationError('Informe uma data de nascimento válida.');
+  }
+  if (!input.termsAccepted) {
+    throw new ValidationError('É obrigatório aceitar os Termos de Uso para continuar.');
+  }
+
+  const appOrigin = await resolveAppOrigin(input.origin);
+  const supabase = await createSupabaseServerClient();
+  const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+    email: input.email,
+    password: input.password,
+    options: {
+      emailRedirectTo: `${appOrigin}/auth/callback?next=/onboarding?mode=athlete`,
+      data: {
+        full_name: input.fullName.trim(),
+        birth_date: input.birthDate,
+      },
+    },
+  });
+
+  if (signUpError || !signUpData.user) {
+    throw new ConflictError(
+      translateSupabaseAuthError(
+        signUpError,
+        'Não foi possível criar a conta com este e-mail.',
+      ),
+    );
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { error: profileError } = await admin.from('profiles').upsert(
+    {
+      id: signUpData.user.id,
+      full_name: input.fullName.trim(),
+      birth_date: input.birthDate,
+      timezone: 'America/Sao_Paulo',
+      privacy_radius_m: 200,
+      quiet_hours_start: 22,
+      quiet_hours_end: 7,
+      notify_workout_published: true,
+      notify_feedback_replied: true,
+      notify_daily_reminder: true,
+    },
+    { onConflict: 'id' },
+  );
+
   if (profileError) {
-    logger.error('auth.invite_oauth.profile_failed', { userId: user.id });
-    throw new ValidationError('Não foi possível salvar o perfil do usuário.');
+    throw new ValidationError(`Não foi possível salvar o perfil: ${profileError.message}`);
   }
 
-  const tokenHash = hashInviteToken(input.token);
-  const { data: orgId, error: inviteError } = await supabase.rpc('accept_invitation', {
-    p_token_hash: tokenHash,
-    p_terms_version: TERMS_VERSION,
-    p_health_consent_version: input.healthDataAccepted ? HEALTH_CONSENT_VERSION : null,
-  });
-
-  if (inviteError || !orgId) {
-    logger.warn('auth.invite_oauth.failed', { userId: user.id, code: inviteError?.code });
-    throw new ValidationError('Convite inválido, expirado ou já utilizado.');
-  }
-
-  const { data: acceptedMembership } = await supabase
-    .from('memberships')
-    .select('role')
-    .eq('user_id', user.id)
-    .eq('org_id', String(orgId))
-    .eq('status', 'active')
-    .maybeSingle();
-
-  const role = (acceptedMembership?.role as OrgRole | undefined) ?? 'athlete';
-  logger.info('auth.invite_oauth.completed', { userId: user.id, orgId });
-  return { ok: true as const, orgId: String(orgId), redirectTo: resolveRoleHome(role) };
+  return {
+    ok: true as const,
+    needsEmailConfirmation: !signUpData.session,
+  };
 }
 
 export async function signOutCurrentUser() {

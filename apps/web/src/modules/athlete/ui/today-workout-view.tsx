@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Watch } from 'lucide-react';
 import { formatPaceSecPerKm } from '@/domain/shared/units';
 import { resolveStepTargetType, resolveStepZone } from '@/domain/workouts/schema';
 import {
@@ -53,11 +54,13 @@ export function TodayWorkoutView({
   workout,
   nextGoal,
   anamnesisPending = false,
+  garminConnected = false,
 }: {
   todayIso: string;
   workout: AthleteWorkoutView | null;
   nextGoal: AthleteGoalView | null;
   anamnesisPending?: boolean;
+  garminConnected?: boolean;
 }) {
   return (
     <div className="space-y-5">
@@ -67,7 +70,7 @@ export function TodayWorkoutView({
             Sua anamnese está pendente. Complete para seu treinador ajustar suas zonas.
           </span>
           <Link
-            href="/perfil"
+            href="/perfil/anamnese"
             prefetch={true}
             className="shrink-0 font-semibold text-primary underline underline-offset-2"
           >
@@ -75,6 +78,41 @@ export function TodayWorkoutView({
           </Link>
         </div>
       ) : null}
+
+      <section className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-surface px-4 py-3 text-xs">
+        <div className="flex items-center gap-2.5">
+          <Watch className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <div>
+            <p className="font-semibold text-foreground">Garmin Connect</p>
+            <p className="text-muted-foreground">
+              {garminConnected
+                ? 'Sincronização automática ativa'
+                : 'Conecte seu relógio para sincronizar treinos'}
+            </p>
+          </div>
+        </div>
+        {garminConnected ? (
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-bold text-accent-foreground">
+              Conectado
+            </span>
+            <Link
+              href="/perfil"
+              prefetch={true}
+              className="font-medium text-muted-foreground underline hover:text-foreground"
+            >
+              Gerenciar
+            </Link>
+          </div>
+        ) : (
+          <a
+            href="/api/integrations/garmin/connect"
+            className="inline-flex h-8 shrink-0 items-center rounded-[var(--radius-md)] bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90"
+          >
+            Conectar Garmin
+          </a>
+        )}
+      </section>
 
       {nextGoal ? (
         <section className="flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-surface px-4 py-3 text-sm">
