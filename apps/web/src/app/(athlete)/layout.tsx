@@ -21,7 +21,14 @@ export default async function AthleteLayout({ children }: { children: React.Reac
           <Link href="/hoje" prefetch={true} className="inline-flex items-center">
             <KloopLogo size="sm" />
           </Link>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
+            <Link
+              href="/feed"
+              prefetch={true}
+              className="rounded-[var(--radius-md)] px-2.5 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
+            >
+              Feed
+            </Link>
             <NotificationBell initialItems={notifications} />
             <ThemeToggle />
           </div>

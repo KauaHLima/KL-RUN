@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   ClipboardList,
+  Flame,
   LogOut,
   MessageSquare,
   Settings,
@@ -24,6 +25,7 @@ const navItems = [
 
 const desktopSidebarItems = [
   ...navItems.slice(0, 3),
+  { href: '/feed', label: 'Feed', icon: Flame },
   { href: '/configuracoes/perfil', label: 'Perfil', icon: User },
   navItems[3],
 ] as const;
@@ -202,6 +204,16 @@ export function CoachMobileUserMenu({
             </p>
           </div>
           <div className="mt-1 space-y-1">
+            <Link
+              href="/feed"
+              prefetch={true}
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex w-full items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-2 text-xs font-medium text-foreground hover:bg-surface-muted"
+            >
+              <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Feed</span>
+            </Link>
             <Link
               href="/configuracoes/perfil"
               prefetch={true}

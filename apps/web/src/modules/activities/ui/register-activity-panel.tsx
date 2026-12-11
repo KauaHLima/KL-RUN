@@ -1,15 +1,25 @@
 'use client';
 
 import * as React from 'react';
+import { ImagePlus, X } from 'lucide-react';
 import type { RouteLineStringGeoJson } from '@/domain/activities/route';
 import { calculatePaceSecPerKm, formatPaceSecPerKm } from '@/domain/shared/units';
 import { Button } from '@/components/ui/button';
+import { DurationPicker } from '@/components/ui/duration-picker';
+import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 import {
   confirmActivityWorkoutLinkAction,
   createManualActivityAction,
   requestActivityUploadUrlAction,
 } from '@/modules/activities/actions';
+import { createFeedPostAction } from '@/modules/feed/actions';
 import { submitWorkoutFeedbackAction } from '@/modules/feedbacks/actions';
+import {
+  ActivityStepsBuilder,
+  computeLoggedStepsTotals,
+  createInitialStructuredSteps,
+  type LoggedActivityStep,
+} from './activity-steps-builder';
 import { RouteMap } from './route-map';
 
 const FEELING_LEVELS = [
@@ -21,18 +31,50 @@ const FEELING_LEVELS = [
   { value: 6, label: '6 — Excelente' },
 ] as const;
 
+function getPseLabel(value: number): string {
+  if (value <= 3) return 'Leve';
+  if (value <= 6) return 'Moderado';
+  if (value <= 8) return 'Forte';
+  return 'Máximo';
+}
+
 export function RegisterActivityPanel({
   initialWorkoutId,
 }: {
   initialWorkoutId?: string;
 }) {
   const [mode, setMode] = React.useState<'manual' | 'upload'>('manual');
+  const [manualKind, setManualKind] = React.useState<'continuous' | 'structured'>('continuous');
+  const [structuredSteps, setStructuredSteps] = React.useState<LoggedActivityStep[]>(() =>
+    createInitialStructuredSteps(),
+  );
   const [startedAt, setStartedAt] = React.useState(() =>
     new Date().toISOString().slice(0, 16),
   );
-  const [distanceM, setDistanceM] = React.useState(5000);
+  const [distUnit, setDistUnit] = React.useState<'km' | 'm'>('km');
+  const [distText, setDistText] = React.useState('5,0');
   const [durationS, setDurationS] = React.useState(1500);
   const [avgHr, setAvgHr] = React.useState('');
+
+  const [shareToFeed, setShareToFeed] = React.useState(true);
+  const [feedCaption, setFeedCaption] = React.useState('');
+  const [feedRpe, setFeedRpe] = React.useState<number>(6);
+  const [hasPain, setHasPain] = React.useState(false);
+  const [painNotes, setPainNotes] = React.useState('');
+  const [photoFile, setPhotoFile] = React.useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = React.useState<string | null>(null);
+
+  const distanceM = React.useMemo(() => {
+    const num = Number(distText.trim().replace(',', '.'));
+    if (!Number.isFinite(num) || num <= 0) return 0;
+    return distUnit === 'km' ? Math.round(num * 1000) : Math.round(num);
+  }, [distText, distUnit]);
+
+  React.useEffect(() => {
+    return () => {
+      if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
+    };
+  }, [photoPreviewUrl]);
 
   const [uploadStatus, setUploadStatus] = React.useState<
     'idle' | 'processing' | 'ready' | 'error'
@@ -48,29 +90,119 @@ export function RegisterActivityPanel({
   const [rpe, setRpe] = React.useState(6);
   const [note, setNote] = React.useState('');
 
-  const livePace = calculatePaceSecPerKm(distanceM, durationS);
+  const structuredTotals = React.useMemo(
+    () => computeLoggedStepsTotals(structuredSteps),
+    [structuredSteps],
+  );
+  const effectiveDistanceM =
+    manualKind === 'structured' ? structuredTotals.totalDistanceM : distanceM;
+  const effectiveDurationS =
+    manualKind === 'structured' ? structuredTotals.totalDurationS : durationS;
+  const livePace = calculatePaceSecPerKm(effectiveDistanceM, effectiveDurationS);
+
+  function handlePhotoSelect(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] ?? null;
+    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
+    if (!file) {
+      setPhotoFile(null);
+      setPhotoPreviewUrl(null);
+      return;
+    }
+    setPhotoFile(file);
+    setPhotoPreviewUrl(URL.createObjectURL(file));
+  }
 
   async function handleManualSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (effectiveDistanceM < 100) {
+      setUploadStatus('error');
+      setStatusMessage('Informe uma distância válida (mínimo 100 m).');
+      return;
+    }
+    if (effectiveDurationS < 30) {
+      setUploadStatus('error');
+      setStatusMessage('Informe um tempo válido (mínimo 30 segundos).');
+      return;
+    }
+
     setUploadStatus('processing');
     setStatusMessage('Salvando atividade...');
+    const performedAtIso = new Date(startedAt).toISOString();
+    const parsedHr = avgHr ? Number(avgHr) : null;
+
     const res = await createManualActivityAction({
-      startedAtIso: new Date(startedAt).toISOString(),
-      distanceM,
-      durationS,
-      avgHr: avgHr ? Number(avgHr) : null,
+      startedAtIso: performedAtIso,
+      distanceM: effectiveDistanceM,
+      durationS: effectiveDurationS,
+      avgHr: parsedHr,
     });
     if (!res.ok) {
       setUploadStatus('error');
       setStatusMessage(res.message);
       return;
     }
+
+    let feedWarning: string | null = null;
+    if (shareToFeed) {
+      try {
+        let photoUrl: string | null = null;
+        if (photoFile) {
+          setStatusMessage('Enviando foto para o Feed da Equipe...');
+          const supabase = createSupabaseBrowserClient();
+          const { data: userData } = await supabase.auth.getUser();
+          const uid = userData.user?.id;
+          if (uid) {
+            const safeName = photoFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+            const path = `${uid}/${Date.now()}-${safeName}`;
+            const { error: upErr } = await supabase.storage
+              .from('feed-photos')
+              .upload(path, photoFile, { upsert: false });
+            if (!upErr) {
+              const { data: pub } = supabase.storage.from('feed-photos').getPublicUrl(path);
+              photoUrl = pub.publicUrl;
+            }
+          }
+        }
+        const postRes = await createFeedPostAction({
+          caption: feedCaption.trim() || null,
+          photoUrl,
+          distanceM: effectiveDistanceM,
+          durationS: effectiveDurationS,
+          avgHr: parsedHr,
+          performedAtIso,
+          steps: manualKind === 'structured' ? structuredSteps : null,
+          rpe: feedRpe,
+          hasPain,
+          painNotes: hasPain ? painNotes.trim() || null : null,
+        });
+        if (!postRes.ok) {
+          feedWarning = postRes.message;
+        } else {
+          setFeedCaption('');
+          setHasPain(false);
+          setPainNotes('');
+          setPhotoFile(null);
+          if (photoPreviewUrl) {
+            URL.revokeObjectURL(photoPreviewUrl);
+            setPhotoPreviewUrl(null);
+          }
+        }
+      } catch {
+        feedWarning = 'Corrida salva, mas não foi possível publicar no Feed.';
+      }
+    }
+
     setUploadStatus('ready');
     setCreatedActivityId(res.data?.activityId ?? null);
     if (res.data?.suggestedWorkoutId) {
       setSuggestedWorkoutId(res.data.suggestedWorkoutId);
     }
-    setStatusMessage('Corrida registrada manualmente.');
+    setStatusMessage(
+      feedWarning ??
+        (shareToFeed
+          ? 'Corrida registrada e publicada no Feed da Equipe.'
+          : 'Corrida registrada manualmente.'),
+    );
   }
 
   async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
@@ -188,6 +320,31 @@ export function RegisterActivityPanel({
           onSubmit={handleManualSubmit}
           className="space-y-4 rounded-[var(--radius-lg)] border border-border bg-surface p-5"
         >
+          <div className="grid grid-cols-2 gap-1 rounded-[var(--radius-md)] bg-surface-muted p-1">
+            <button
+              type="button"
+              onClick={() => setManualKind('continuous')}
+              className={`rounded-[var(--radius-sm)] py-1.5 text-xs font-semibold ${
+                manualKind === 'continuous'
+                  ? 'bg-surface text-foreground'
+                  : 'text-muted-foreground'
+              }`}
+            >
+              Corrida contínua
+            </button>
+            <button
+              type="button"
+              onClick={() => setManualKind('structured')}
+              className={`rounded-[var(--radius-sm)] py-1.5 text-xs font-semibold ${
+                manualKind === 'structured'
+                  ? 'bg-surface text-foreground'
+                  : 'text-muted-foreground'
+              }`}
+            >
+              Treino por etapas
+            </button>
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="act-date" className="block text-xs font-medium">Data e hora</label>
@@ -198,30 +355,6 @@ export function RegisterActivityPanel({
                 value={startedAt}
                 onChange={(e) => setStartedAt(e.target.value)}
                 className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="act-dist" className="block text-xs font-medium">Distância (metros)</label>
-              <input
-                id="act-dist"
-                type="number"
-                min={100}
-                required
-                value={distanceM}
-                onChange={(e) => setDistanceM(Number(e.target.value))}
-                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums"
-              />
-            </div>
-            <div>
-              <label htmlFor="act-dur" className="block text-xs font-medium">Tempo (segundos)</label>
-              <input
-                id="act-dur"
-                type="number"
-                min={30}
-                required
-                value={durationS}
-                onChange={(e) => setDurationS(Number(e.target.value))}
-                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums"
               />
             </div>
             <div>
@@ -238,14 +371,197 @@ export function RegisterActivityPanel({
             </div>
           </div>
 
-          <p className="tabular-nums text-sm text-muted-foreground">
-            Ritmo médio calculado:{' '}
-            <strong className="text-foreground">
-              {livePace ? formatPaceSecPerKm(livePace) : '--:--/km'}
-            </strong>
-          </p>
+          {manualKind === 'continuous' ? (
+            <>
+              <div>
+                <label htmlFor="act-dist" className="block text-xs font-medium">Distância</label>
+                <div className="mt-1 flex gap-2">
+                  <input
+                    id="act-dist"
+                    type="text"
+                    inputMode={distUnit === 'km' ? 'decimal' : 'numeric'}
+                    required
+                    value={distText}
+                    onChange={(e) =>
+                      setDistText(
+                        distUnit === 'km'
+                          ? e.target.value.replace(/[^0-9.,]/g, '')
+                          : e.target.value.replace(/\D/g, ''),
+                      )
+                    }
+                    className="h-10 flex-1 rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm tabular-nums"
+                  />
+                  <div className="inline-flex rounded-[var(--radius-md)] bg-surface-muted p-1">
+                    {(['km', 'm'] as const).map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() => {
+                          if (u === distUnit) return;
+                          if (distanceM > 0) {
+                            setDistText(
+                              u === 'km'
+                                ? (distanceM / 1000).toFixed(2).replace(/\.?0+$/, '').replace('.', ',')
+                                : String(distanceM),
+                            );
+                          }
+                          setDistUnit(u);
+                        }}
+                        className={`rounded-[var(--radius-sm)] px-2.5 text-xs font-semibold ${
+                          distUnit === u ? 'bg-surface text-foreground' : 'text-muted-foreground'
+                        }`}
+                      >
+                        {u}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
 
-          <Button type="submit" disabled={uploadStatus === 'processing'}>
+              <div className="border-t border-border pt-4">
+                <p className="mb-2 text-xs font-medium text-muted-foreground">Tempo (HH : MM : SS)</p>
+                <DurationPicker valueSeconds={durationS} onChange={setDurationS} />
+              </div>
+
+              <p className="tabular-nums text-sm text-muted-foreground">
+                Ritmo médio calculado:{' '}
+                <strong className="text-foreground">
+                  {livePace ? formatPaceSecPerKm(livePace) : '--:--/km'}
+                </strong>
+              </p>
+            </>
+          ) : (
+            <ActivityStepsBuilder steps={structuredSteps} onChange={setStructuredSteps} />
+          )}
+
+          {/* PSE (1–10) e Alerta de Dor */}
+          <div className="space-y-3 border-t border-border pt-4">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-xs font-medium text-foreground">
+                PSE — Esforço percebido
+              </span>
+              <span className="tabular-nums text-xs font-semibold text-muted-foreground">
+                {feedRpe}/10 · {getPseLabel(feedRpe)}
+              </span>
+            </div>
+            <div className="grid grid-cols-10 gap-1">
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((level) => {
+                const active = feedRpe === level;
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setFeedRpe(level)}
+                    className={`h-8 rounded-[var(--radius-sm)] border text-xs font-semibold tabular-nums transition-colors ${
+                      active
+                        ? level >= 7
+                          ? 'border-[#F97316] bg-[#F97316] text-white'
+                          : level <= 3
+                            ? 'border-[#60A5FA] bg-[#60A5FA] text-black'
+                            : 'border-foreground bg-foreground text-background'
+                        : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {level}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <label className="flex cursor-pointer items-center justify-between gap-3">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Sentiu dor ou desconforto?
+                </span>
+                <input
+                  type="checkbox"
+                  checked={hasPain}
+                  onChange={(e) => setHasPain(e.target.checked)}
+                  className="h-4 w-4 accent-[#F97316]"
+                />
+              </label>
+              {hasPain ? (
+                <input
+                  type="text"
+                  maxLength={300}
+                  placeholder="Ex.: Incômodo na panturrilha direita"
+                  value={painNotes}
+                  onChange={(e) => setPainNotes(e.target.value)}
+                  className="h-9 w-full rounded-[var(--radius-md)] border border-[#F97316]/50 bg-background px-3 text-xs"
+                />
+              ) : null}
+            </div>
+          </div>
+
+          {/* Bloco Compartilhar no Feed da Equipe */}
+          <div className="space-y-3 border-t border-border pt-4">
+            <label className="flex cursor-pointer items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-foreground">
+                  Compartilhar no Feed da Equipe
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Publica sua telemetria e foto opcional para a assessoria.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={shareToFeed}
+                onChange={(e) => setShareToFeed(e.target.checked)}
+                className="h-4 w-4 accent-primary"
+              />
+            </label>
+
+            {shareToFeed ? (
+              <div className="space-y-3 pt-1">
+                <input
+                  type="text"
+                  maxLength={500}
+                  placeholder="Como foi o treino hoje? (opcional)"
+                  value={feedCaption}
+                  onChange={(e) => setFeedCaption(e.target.value)}
+                  className="h-10 w-full rounded-[var(--radius-md)] border border-border bg-background px-3 text-sm"
+                />
+
+                {photoPreviewUrl ? (
+                  <div className="relative overflow-hidden rounded-xl border border-border">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={photoPreviewUrl}
+                      alt="Prévia da foto do treino"
+                      className="max-h-56 w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Remover foto"
+                      onClick={() => {
+                        URL.revokeObjectURL(photoPreviewUrl);
+                        setPhotoPreviewUrl(null);
+                        setPhotoFile(null);
+                      }}
+                      className="absolute top-2 right-2 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : (
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-[var(--radius-md)] border border-border bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-surface-muted">
+                    <ImagePlus className="h-4 w-4 text-primary" aria-hidden="true" />
+                    <span>Adicionar foto (opcional)</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoSelect}
+                      className="sr-only"
+                    />
+                  </label>
+                )}
+              </div>
+            ) : null}
+          </div>
+
+          <Button type="submit" disabled={uploadStatus === 'processing'} className="w-full">
             {uploadStatus === 'processing' ? 'Salvando...' : 'Registrar corrida'}
           </Button>
         </form>

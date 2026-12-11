@@ -42,6 +42,7 @@ export interface AthleteProfileDetail {
   fitnessTests: { id: string; kind: string; testedOn: string; distanceM: number; durationS: number }[];
   zoneSets: { id: string; validFrom: string; method: string; zones: PaceZone[] }[];
   plans: { id: string; name: string; startsOn: string; endsOn: string; status: string }[];
+  personalRecords: { distanceKey: string; durationS: number }[];
 }
 
 async function getCoachContext() {
@@ -212,7 +213,7 @@ export async function getAthleteProfileDetail(athleteId: string): Promise<Athlet
 
   if (!profile) throw new NotFoundError('Atleta não encontrado ou sem vínculo.');
 
-  const [anamnesisRes, goalsRes, testsRes, zonesRes, plansRes] = await Promise.all([
+  const [anamnesisRes, goalsRes, testsRes, zonesRes, plansRes, pbsRes] = await Promise.all([
     supabase.rpc('read_anamnesis', { p_org_id: orgId, p_athlete_id: athleteId }),
     supabase
       .from('goals')
@@ -238,6 +239,12 @@ export async function getAthleteProfileDetail(athleteId: string): Promise<Athlet
       .eq('org_id', orgId)
       .eq('athlete_id', athleteId)
       .order('starts_on', { ascending: false }),
+    supabase
+      .from('personal_records')
+      .select('distance_key, duration_s')
+      .eq('org_id', orgId)
+      .eq('athlete_id', athleteId)
+      .eq('is_current', true),
   ]);
 
   let anamnesis: AnamnesisState = { status: 'empty' };
@@ -285,6 +292,10 @@ export async function getAthleteProfileDetail(athleteId: string): Promise<Athlet
       startsOn: String(p.starts_on),
       endsOn: String(p.ends_on),
       status: String(p.status),
+    })),
+    personalRecords: (pbsRes.data ?? []).map((r) => ({
+      distanceKey: String(r.distance_key),
+      durationS: Number(r.duration_s),
     })),
   };
 }

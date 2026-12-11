@@ -7,6 +7,25 @@ import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 export const maxDuration = 60;
 
+function simplifyGeoJsonToLatLng(
+  coords: ReadonlyArray<readonly [number, number]> | undefined,
+  maxPoints = 120,
+): [number, number][] | null {
+  if (!coords || coords.length < 2) return null;
+  const total = coords.length;
+  if (total <= maxPoints) {
+    return coords.map(([lng, lat]) => [Number(lat.toFixed(6)), Number(lng.toFixed(6))]);
+  }
+  const out: [number, number][] = [];
+  const step = (total - 1) / (maxPoints - 1);
+  for (let i = 0; i < maxPoints; i += 1) {
+    const idx = i === maxPoints - 1 ? total - 1 : Math.round(i * step);
+    const [lng, lat] = coords[idx]!;
+    out.push([Number(lat.toFixed(6)), Number(lng.toFixed(6))]);
+  }
+  return out;
+}
+
 const ingestBodySchema = z.object({
   storagePath: z.string().min(10).max(300),
   fileKind: z.enum(['fit', 'gpx']),
@@ -45,6 +64,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, message: 'Caminho de arquivo não autorizado.' }, { status: 403 });
   }
 
+  let ingestedStartedAtIso = new Date().toISOString();
+
   const ingestion = createActivityIngestion({
     async downloadFile(storagePath) {
       const { data, error } = await supabase.storage
@@ -71,6 +92,7 @@ export async function POST(request: Request) {
       return data ? String(data.id) : null;
     },
     async insertActivity(record) {
+      ingestedStartedAtIso = record.startedAtIso;
       const { data, error } = await supabase
         .from('activities')
         .insert({
@@ -110,6 +132,21 @@ export async function POST(request: Request) {
       );
     }
     await recalculateAthletePersonalRecords(orgId, athleteId).catch(() => undefined);
+
+    const routePoints = simplifyGeoJsonToLatLng(result.activity.routeGeoJson?.coordinates, 120);
+    await supabase
+      .from('feed_posts')
+      .insert({
+        org_id: orgId,
+        athlete_id: athleteId,
+        distance_m: result.activity.distanceM,
+        duration_s: result.activity.durationS,
+        avg_hr: result.activity.avgHr,
+        performed_at: ingestedStartedAtIso,
+        route_points: routePoints,
+      })
+      .then(() => undefined, () => undefined);
+
     return NextResponse.json({ ok: true, activity: result.activity }, { status: 201 });
   } catch (error) {
     const msg = error instanceof Error ? error.message : '';

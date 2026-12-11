@@ -13,9 +13,10 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isPublicEntry = PUBLIC_ENTRY_PATHS.has(pathname);
   const isOnboarding = pathname === '/onboarding' || pathname.startsWith('/onboarding/');
+  const isFeed = pathname === '/feed' || pathname.startsWith('/feed/');
   const requiredRoles = requiredRolesForPath(pathname);
 
-  if (!requiredRoles && !isOnboarding && !isPublicEntry) {
+  if (!requiredRoles && !isOnboarding && !isPublicEntry && !isFeed) {
     return NextResponse.next();
   }
 
@@ -100,6 +101,11 @@ export async function middleware(request: NextRequest) {
     return redirectWithCookies(new URL(resolveRoleHome(roles[0]), request.url));
   }
 
+  // Feed é acessível para qualquer papel ativo da assessoria (atleta, treinador ou dono)
+  if (isFeed) {
+    return response;
+  }
+
   const allowed = roles.some((role) => canRoleAccessPath(role, pathname));
 
   if (!allowed) {
@@ -116,6 +122,7 @@ export const config = {
     '/login',
     '/cadastro',
     '/onboarding/:path*',
+    '/feed/:path*',
     '/hoje/:path*',
     '/semana/:path*',
     '/registrar/:path*',

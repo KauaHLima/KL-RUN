@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ErrorState } from '@/components/ui/state-panel';
+import { PaceZonesTable } from '@/components/workouts/pace-zones-table';
 import { getAthleteProfileDetail } from '@/modules/coach/service';
 import { AthleteDetailTabs } from '@/modules/coach/ui/athlete-detail-tabs';
 
@@ -36,6 +37,7 @@ export default async function AthleteDetailPage({
           <h1 className="mt-1 text-2xl font-bold tracking-tight">{detail.fullName}</h1>
         </div>
       </header>
+      <PaceZonesTable records={detail.personalRecords} />
       <AthleteDetailTabs detail={detail} />
     </div>
   );

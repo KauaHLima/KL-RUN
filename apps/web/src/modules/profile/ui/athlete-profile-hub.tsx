@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Calendar, Pencil, Plus, Trophy, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DurationPicker } from '@/components/ui/duration-picker';
+import { PaceZonesTable } from '@/components/workouts/pace-zones-table';
 import {
   upsertPersonalRecordAction,
   upsertProfileGoalAction,
@@ -207,6 +208,8 @@ export function AthleteProfileHub({ data }: { data: ProfileHubData }) {
             );
           })}
         </div>
+
+        <PaceZonesTable records={data.personalRecords} />
       </section>
 
       {/* Próximas Provas */}
