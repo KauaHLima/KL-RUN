@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { KloopCopilotDrawer } from '@/components/KloopCopilotDrawer';
 import { ErrorState } from '@/components/ui/state-panel';
 import { PaceZonesTable } from '@/components/workouts/pace-zones-table';
 import { getAthleteProfileDetail } from '@/modules/coach/service';
@@ -36,6 +37,7 @@ export default async function AthleteDetailPage({
           </Link>
           <h1 className="mt-1 text-2xl font-bold tracking-tight">{detail.fullName}</h1>
         </div>
+        <KloopCopilotDrawer athleteId={id} athleteName={detail.fullName} role="coach" />
       </header>
       <PaceZonesTable records={detail.personalRecords} />
       <AthleteDetailTabs detail={detail} />

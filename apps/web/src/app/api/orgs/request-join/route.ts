@@ -46,6 +46,26 @@ export async function POST(request: Request) {
     });
   }
 
+  // Garante que o perfil exista antes de criar o vínculo em memberships (FK memberships_user_id_fkey)
+  const meta = user.user_metadata ?? {};
+  const displayName =
+    (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+    (typeof meta.name === 'string' && meta.name.trim()) ||
+    user.email?.split('@')[0] ||
+    'Atleta';
+
+  const { error: profileError } = await admin.from('profiles').upsert(
+    { id: user.id, full_name: displayName },
+    { onConflict: 'id', ignoreDuplicates: true },
+  );
+
+  if (profileError) {
+    return NextResponse.json(
+      { error: `Não foi possível preparar o perfil do atleta: ${profileError.message}` },
+      { status: 500 },
+    );
+  }
+
   // Usa status 'inactive' (permitido pelo CHECK existente em memberships) para representar solicitação pendente de aprovação
   const { error } = await admin.from('memberships').insert({
     org_id: parsed.data.orgId,

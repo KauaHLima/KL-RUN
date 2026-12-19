@@ -25,6 +25,9 @@ export const metadata: Metadata = {
   title: messages.brand.name,
   description: messages.brand.tagline,
   manifest: '/manifest.webmanifest',
+  icons: {
+    icon: '/icons/icon-192.svg',
+  },
 };
 
 export const viewport: Viewport = {

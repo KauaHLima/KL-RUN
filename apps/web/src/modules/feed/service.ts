@@ -1,5 +1,6 @@
 import { getServerSession } from '@/lib/auth/session';
 import { ForbiddenError, ValidationError } from '@/lib/errors';
+import { enqueueFeedPostIndex } from '@/lib/rag/indexer';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
@@ -204,7 +205,9 @@ export async function createFeedPost(input: {
   if (error || !data) {
     throw new ValidationError(`Não foi possível publicar no feed: ${error?.message ?? 'erro'}`);
   }
-  return { id: String(data.id) };
+  const postId = String(data.id);
+  enqueueFeedPostIndex({ postId, orgId: session.membership.orgId });
+  return { id: postId };
 }
 
 export async function toggleFeedLike(postId: string) {
@@ -280,6 +283,7 @@ export async function replyToFeedPost(input: { postId: string; feedback: string 
   if (error) {
     throw new ValidationError(`Não foi possível salvar feedback: ${error.message}`);
   }
+  enqueueFeedPostIndex({ postId: input.postId, orgId: session.membership.orgId });
   return { coachFeedback: text, coachFeedbackAt: nowIso };
 }
 

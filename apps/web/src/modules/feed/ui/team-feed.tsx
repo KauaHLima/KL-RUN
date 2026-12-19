@@ -3,6 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { AlertTriangle, Heart, MessageCircle, Plus, Send, Share2, Trash2 } from 'lucide-react';
+import { KloopCopilotDrawer } from '@/components/KloopCopilotDrawer';
 import { StoryShareModal } from '@/components/StoryShareModal';
 import { calculatePaceSecPerKm, formatPaceSecPerKm } from '@/domain/shared/units';
 import type { StoryCardInput } from '@/lib/storyCardGenerator';
@@ -297,14 +298,21 @@ export function TeamFeed({
           <p className="text-xs text-muted-foreground">Treinos compartilhados pela assessoria</p>
         </div>
         {currentRole === 'athlete' ? (
-          <Link
-            href="/registrar"
-            prefetch={true}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-md)] bg-accent px-3.5 text-xs font-bold text-accent-foreground transition-opacity hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Registrar corrida</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <KloopCopilotDrawer
+              athleteId={currentUserId}
+              athleteName={currentUserName}
+              role="athlete"
+            />
+            <Link
+              href="/registrar"
+              prefetch={true}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-md)] bg-accent px-3.5 text-xs font-bold text-accent-foreground transition-opacity hover:opacity-90"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Registrar corrida</span>
+            </Link>
+          </div>
         ) : null}
       </header>
 

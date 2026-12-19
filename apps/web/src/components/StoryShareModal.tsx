@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Copy, Download, ImagePlus, Share2, X } from 'lucide-react';
 import {
   copyStoryCardToClipboard,
@@ -86,7 +87,21 @@ export function StoryShareModal({
     };
   }, [input, options]);
 
-  if (!input) return null;
+  React.useEffect(() => {
+    if (!input) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [input, onClose]);
+
+  if (!input || typeof document === 'undefined') return null;
 
   function handleCustomPhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -137,19 +152,19 @@ export function StoryShareModal({
     }
   }
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Compartilhar nos Stories"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/80 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-white/10 bg-[#09090B] text-white sm:rounded-2xl">
+      <div className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-white/10 bg-[#09090B] text-white sm:rounded-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-4 py-3">
           <div>
             <h2 className="font-display text-sm font-bold">Card para Stories (9:16)</h2>
             <p className="text-[11px] text-zinc-400">Escolha o template e personalize</p>
@@ -165,22 +180,30 @@ export function StoryShareModal({
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-4 py-3.5 sm:space-y-4 sm:py-4">
           {/* Live Canvas preview */}
-          <div className="flex min-h-[220px] items-center justify-center">
+          <div className="flex min-h-[180px] items-center justify-center sm:min-h-[220px]">
             <div
               className={`overflow-hidden rounded-xl border border-white/15 shadow-2xl ${
-                template === 'sticker' ? 'flex w-full items-center justify-center p-4' : ''
+                template === 'sticker' ? 'flex w-full items-center justify-center p-3 sm:p-4' : ''
               }`}
               style={
                 template === 'sticker'
-                  ? {
-                      backgroundColor: '#141417',
-                      backgroundImage:
-                        'linear-gradient(45deg, rgba(255,255,255,0.07) 25%, transparent 25%), linear-gradient(-45deg, rgba(255,255,255,0.07) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.07) 75%), linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.07) 75%)',
-                      backgroundSize: '16px 16px',
-                      backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
-                    }
+                  ? inkColor === 'dark'
+                    ? {
+                        backgroundColor: '#D4D4D8',
+                        backgroundImage:
+                          'linear-gradient(45deg, rgba(0,0,0,0.08) 25%, transparent 25%), linear-gradient(-45deg, rgba(0,0,0,0.08) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(0,0,0,0.08) 75%), linear-gradient(-45deg, transparent 75%, rgba(0,0,0,0.08) 75%)',
+                        backgroundSize: '16px 16px',
+                        backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+                      }
+                    : {
+                        backgroundColor: '#141417',
+                        backgroundImage:
+                          'linear-gradient(45deg, rgba(255,255,255,0.07) 25%, transparent 25%), linear-gradient(-45deg, rgba(255,255,255,0.07) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.07) 75%), linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.07) 75%)',
+                        backgroundSize: '16px 16px',
+                        backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+                      }
                   : undefined
               }
             >
@@ -188,8 +211,8 @@ export function StoryShareModal({
                 ref={canvasRef}
                 className={
                   template === 'sticker'
-                    ? 'block h-auto max-h-[42vh] w-full max-w-[340px] object-contain'
-                    : 'block aspect-[9/16] max-h-[46vh] w-auto'
+                    ? 'block h-auto max-h-[36dvh] w-full max-w-[320px] object-contain sm:max-h-[42dvh] sm:max-w-[340px]'
+                    : 'block aspect-[9/16] max-h-[38dvh] w-auto sm:max-h-[44dvh]'
                 }
               />
             </div>
@@ -306,7 +329,7 @@ export function StoryShareModal({
         </div>
 
         {/* Footer actions */}
-        <div className="space-y-2 border-t border-white/[0.08] px-4 py-3">
+        <div className="shrink-0 space-y-2 border-t border-white/[0.08] bg-[#09090B] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             disabled={busy !== null}
@@ -339,6 +362,7 @@ export function StoryShareModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
